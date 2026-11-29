@@ -1,16 +1,16 @@
 {
   "id": "com.mcsm.player-admin",
   "name": "玩家管理",
-  "version": "1.1.0",
-  "apiVersion": 1,
-  "minManagerVersion": "1.2.3",
+  "version": "2.0.0",
+  "apiVersion": 2,
+  "minManagerVersion": "1.3.0",
   "scope": "global",
-  "description": "为选中的服务器提供玩家管理：白名单 / 黑名单（封禁）/ OP 管理员名单，以及在线玩家与已知玩家的踢出、封禁、标题、私信、游戏模式等操作；页面按玩家分行排列，文案可在插件数据目录的 texts.json 中修改。",
+  "description": "为当前选中的服务器管理白名单、封禁与 OP 名单，并对在线玩家执行踢出、封禁、标题、私信、游戏模式等操作。API 2 原生 RCON 与离线名单写入，文案可在插件私有 texts.json 中修改。",
   "author": "McServerManager",
   "homepage": "https://github.com/WintreeBaka/McServerManager",
   "license": "MIT",
-  "permissions": ["ui.pages", "servers.read", "servers.control", "config.write",
-                  "filesystem.data", "network.outbound"],
+  "permissions": ["ui.pages", "servers.read", "filesystem.server.read",
+                  "filesystem.server.write", "network.outbound"],
   "frontend": {
     "entry": "frontend/index.js"
   },

@@ -9,9 +9,8 @@
 | [`community/`](community/) | 社区插件索引：只放清单与链接，不提交第三方二进制（预留） |
 | [`../examples/plugins/`](../examples/plugins/) | 可直接安装的示例插件（hello-panel / perf-tuner / ops-console） |
 
-> **1.3.0 破坏性升级：**当前 `official/` 和 `examples/` 中的插件清单仍为 API 1，管理器会保留
-> 安装记录和源码用于迁移，但不会执行它们。API 2 需要逐项声明权限、在安装时由用户授权，并把
-> 后端改为 Node.js。迁移完成前不要把旧清单当作可运行示例。
+> **API 2：**当前 `official/` 与 `examples/` 中的可运行插件均使用 `apiVersion: 2`，安装时需要逐项
+> 授权清单声明的文件、网络与进程能力。旧 API 1 包仍会保留安装记录，但管理器不会加载或执行。
 
 > 注意区分三个"plugins"：
 >

@@ -1,543 +1,670 @@
 /*
- * 玩家管理插件 · 前端（运行在 QJSEngine 中，没有 DOM）
+ * 玩家管理插件 · API 2 前端
  * ============================================================================
- * 版式（尽量贴近表格，玩家多的时候也容易对应）：
- *
- *   · 名单用真正的表格区块（table）展示，列对齐：玩家 / 白名单 / 管理员 / 封禁
- *   · 在线玩家与已知玩家按「一名玩家一行」排列：先一行玩家名，紧接着一行是
- *     这名玩家自己的操作按钮，不会再出现「10 排按钮里横向找玩家」的问题
- *   · 名单类操作（移出白名单 / 取消 OP / 解封）跟在对应表格后面，按钮只写名字
- *
- * 原生页面没有文本输入框，所以按钮命令必须是一个不含空格和引号的参数：把
- * 「动作 / 服务器 / 玩家 / 文本」百分号编码后塞进 --method：
- *     plugin call --name com.mcsm.player-admin --method run|kick|survival|Steve
- *
- * 需要自定义文案（标题内容、踢出/封禁理由、私信）时改插件数据目录里的
- * texts.json，按钮会用新文案；数据中心约每 20 秒自动刷新一次。
+ * 页面只读取 mcsm.servers.list() 的缓存快照，把当前服务器安全记录传给插件
+ * 后端。表格勾选的玩家名用于批量操作；后端负责 RCON 或离线名单文件写入。
  * ============================================================================
  */
 (function () {
-    var PLUGIN_ID = mcsm.plugin.id;
-    var PAGE_ID = "player-admin";
-    var MAX_ITEMS = 12;      // 名单按钮行上限，超出部分请在表格里对照人名字符串操作
+    "use strict";
 
+    var pluginId = mcsm.plugin.id;
     var pageId = mcsm.ui.registerPage({
-        id: PAGE_ID,
+        id: "player-admin",
         title: "玩家管理",
-        icon: "⚔",
-        subtitle: "白名单 / 黑名单 / OP 名单 与玩家操作"
+        icon: "☺",
+        subtitle: "在线玩家、白名单、OP 与封禁名单的统一管理"
     });
 
-    var state = {
-        server: "",
-        data: null,
-        error: "",
-        signature: ""
+    var dashboard = {
+        servers: [],
+        server: null,
+        online: { names: [], count: 0, max: null },
+        rcon: { ok: false, error: "尚未连接" },
+        whitelist: [],
+        ops: [],
+        banned: [],
+        known: [],
+        properties: {},
+        texts: {},
+        textsPath: "",
+        textsSource: "",
+        warnings: []
     };
+    var selections = {
+        online: [],
+        whitelist: [],
+        ops: [],
+        banned: [],
+        known: []
+    };
+    var lastServerId = "";
+    var lastResult = "勾选玩家后使用操作按钮。所有 RCON 命令都由插件后端直接发送，不经过 mcsm-cli。";
+    var busy = false;
+    var requestSerial = 0;
+    var KNOWN_LIMIT = 100;
+    var MAX_BATCH = 40;
 
-    // ---------------------------------------------------------------- 工具 ----
-
-    /// 把任意文本编码成「无空格、无引号、无百分号歧义」的参数字段。
-    function enc(value) {
-        var text = (value === undefined || value === null) ? "" : String(value);
-        var bytes = [];
-        for (var i = 0; i < text.length; i++) {
-            var code = text.charCodeAt(i);
-            if (code < 0x80) {
-                bytes.push(code);
-            } else if (code < 0x800) {
-                bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
-            } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length
-                       && text.charCodeAt(i + 1) >= 0xdc00 && text.charCodeAt(i + 1) <= 0xdfff) {
-                var pair = 0x10000 + ((code - 0xd800) << 10) + (text.charCodeAt(i + 1) - 0xdc00);
-                bytes.push(0xf0 | (pair >> 18), 0x80 | ((pair >> 12) & 0x3f),
-                           0x80 | ((pair >> 6) & 0x3f), 0x80 | (pair & 0x3f));
-                i++;
-            } else {
-                bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
-            }
-        }
-        var out = "";
-        for (var j = 0; j < bytes.length; j++) {
-            var byte = bytes[j];
-            if ((byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90)
-                || (byte >= 97 && byte <= 122) || byte === 45 || byte === 46 || byte === 95) {
-                out += String.fromCharCode(byte);
-            } else {
-                out += "%" + (byte < 16 ? "0" : "") + byte.toString(16).toUpperCase();
-            }
-        }
-        return out;
+    function text(value) {
+        return String(value === undefined || value === null ? "" : value);
     }
 
-    /// 生成一个「按钮可执行」的插件命令。
-    function command(action, server, player, value, value2) {
-        var method = "run|" + enc(action) + "|" + enc(server) + "|" + enc(player)
-                     + "|" + enc(value);
-        if (value2 !== undefined && value2 !== null && String(value2).length) {
-            method += "|" + enc(value2);
-        }
-        return "plugin call --name " + PLUGIN_ID + " --method " + method;
+    function clip(value, length) {
+        var source = text(value);
+        return source.length > length ? source.slice(0, length - 1) + "…" : source;
     }
 
-    function button(label, action, server, player, value, value2, tone, glyph, toast) {
+    function hasOwn(object, key) {
+        return Object.prototype.hasOwnProperty.call(object, key);
+    }
+
+    function findServer(records, id) {
+        for (var i = 0; i < records.length; i += 1) {
+            if (records[i] && records[i].id === id) {
+                return records[i];
+            }
+        }
+        return null;
+    }
+
+    function compactServer(record) {
+        if (!record) {
+            return null;
+        }
         return {
-            label: label,
-            icon: glyph || "",
-            level: tone || "primary",
-            command: command(action, server, player, value, value2),
-            toast: toast || (label + (player ? "：" + player : ""))
+            id: text(record.id),
+            name: text(record.name || record.id),
+            type: text(record.type),
+            mcVersion: text(record.mcVersion),
+            status: text(record.status),
+            port: Number(record.port) || 0,
+            rconPort: Number(record.rconPort) || 0,
+            dir: text(record.dir),
+            memory: text(record.memory)
         };
     }
 
-    /// 调用后端方法。插件返回的 data 会被 mcsm-cli 再包一层，所以取 reply.data.data。
-    function call(method, params, done) {
-        var args = ["plugin", "call", "--name", PLUGIN_ID, "--method", method];
-        if (params) {
-            args.push("--params", JSON.stringify(params));
+    function selectedRecord() {
+        var records = mcsm.servers.list() || [];
+        var current = findServer(records, mcsm.servers.selected());
+        if (!current && records.length === 1) {
+            current = records[0];
         }
-        mcsm.backend.invoke(args, function (reply) {
-            if (!reply.ok) {
-                done(null, reply.error || "后端调用失败");
-                return;
-            }
-            var inner = reply.data || {};
-            if (Object.prototype.hasOwnProperty.call(inner, "ok") && !inner.ok) {
-                var error = inner.error || {};
-                done(null, error.message || error.detail || "插件后端调用失败");
-                return;
-            }
-            var payload = Object.prototype.hasOwnProperty.call(inner, "data") ? inner.data : inner;
-            done(payload || {}, "");
-        });
+        return current;
     }
 
-    function nameOf(entry) {
-        return entry && entry.name ? String(entry.name) : "";
-    }
-
-    function names(list) {
-        var out = [];
-        for (var i = 0; i < (list || []).length; i++) {
-            if (list[i] && list[i].name) {
-                out.push(String(list[i].name));
+    function compactServers(records) {
+        var result = [];
+        for (var i = 0; i < records.length; i += 1) {
+            var compact = compactServer(records[i]);
+            if (compact && compact.id) {
+                result.push(compact);
             }
         }
-        return out;
+        return result;
     }
 
-    function trimmed(list) {
-        return list.length > MAX_ITEMS ? list.slice(0, MAX_ITEMS) : list;
+    function invoke(method, params, callback) {
+        var args = [
+            "plugin", "call",
+            "--name", pluginId,
+            "--method", method,
+            "--params", JSON.stringify(params || {})
+        ];
+        try {
+            mcsm.backend.invoke(args, function (reply) {
+                callback(unwrap(reply));
+            });
+        } catch (error) {
+            callback({ ok: false, message: "无法调用插件后端：" + text(error && error.message) });
+        }
     }
 
-    function mark(flag) {
-        return flag ? "✔" : "—";
+    /// plugin call 的外层是命令结果，插件自己的 JSON 结果在 reply.data 中。
+    function unwrap(reply) {
+        if (!reply || !reply.ok) {
+            var outerError = reply && reply.error;
+            return {
+                ok: false,
+                code: text(outerError && outerError.code),
+                message: text((outerError && outerError.message) || (reply && reply.message)
+                              || "插件后端调用失败")
+            };
+        }
+        var wrapper = reply.data || {};
+        if (!hasOwn(wrapper, "ok")) {
+            return { ok: true, data: wrapper, warnings: reply.warnings || [] };
+        }
+        if (!wrapper.ok) {
+            var innerError = wrapper.error || {};
+            return {
+                ok: false,
+                code: text(innerError.code),
+                message: text(innerError.message || "插件后端返回失败"),
+                detail: text(innerError.detail),
+                data: wrapper.data
+            };
+        }
+        return {
+            ok: true,
+            data: wrapper.data || {},
+            warnings: wrapper.warnings || reply.warnings || []
+        };
     }
 
-    function signatureOf(data) {
-        if (!data || !data.server) {
-            return "none";
+    function statusLabel(status, running) {
+        if (running) {
+            return "运行中";
         }
-        return JSON.stringify([
-            data.server.id, data.server.status, data.rcon ? data.rcon.ok : false,
-            data.online ? data.online.names : [], names(data.whitelist), names(data.ops),
-            names(data.banned), names(data.known),
-            data.properties ? data.properties["white-list"] : false,
-            data.texts ? data.texts.title : ""
-        ]);
+        var value = text(status).toLowerCase();
+        if (value === "starting") return "正在启动";
+        if (value === "stopping") return "正在停止";
+        if (value === "error") return "异常";
+        if (value === "stopped") return "已停止";
+        return value ? text(status) : "未知";
     }
 
-    // ---------------------------------------------------------------- 渲染 ----
-
-    /// 一名玩家的操作按钮行（只放与他相关的动作，避免整页重复无用按钮）。
-    function actionsForPlayer(player, ctx) {
-        var items = [];
-        var texts = ctx.texts || {};
-        items.push(button("踢出", "kick", ctx.server, player, texts.kickReason, "", "primary", "⇱"));
-        items.push(button("封禁", "ban", ctx.server, player, texts.banReason, "", "danger", "⛔"));
-        items.push(button("标题", "title", ctx.server, player, texts.title, texts.subtitle, "primary", "❖"));
-        items.push(button("私信", "tell", ctx.server, player, texts.tell, "", "primary", "✉"));
-        if (ctx.whitelist[player]) {
-            items.push(button("移出白名单", "whitelistRemove", ctx.server, player, "", "", "outline", "－"));
-        } else {
-            items.push(button("加入白名单", "whitelistAdd", ctx.server, player, "", "", "primary", "＋"));
+    function playerTargets() {
+        var result = [];
+        function add(values) {
+            for (var i = 0; i < values.length; i += 1) {
+                var name = text(values[i]);
+                if (name && result.indexOf(name) < 0) {
+                    result.push(name);
+                }
+            }
         }
-        if (ctx.ops[player]) {
-            items.push(button("取消 OP", "deop", ctx.server, player, "", "", "outline", "☆"));
-        } else {
-            items.push(button("设为 OP", "op", ctx.server, player, "", "", "primary", "★"));
-        }
-        items.push(button("生存模式", "gamemode", ctx.server, player, "survival", "", "outline", "◈"));
-        items.push(button("创造模式", "gamemode", ctx.server, player, "creative", "", "outline", "◈"));
-        return items;
+        add(selections.online);
+        add(selections.known);
+        return result;
     }
 
-    /// 玩家名行：名字醒目、后面跟状态标记，相当于表格的一行。
-    function playerCaption(player, flags) {
-        var text = player;
-        if (flags && flags.length) {
-            text += "　｜　" + flags.join(" · ");
+    function targetsFor(action) {
+        if (action === "whitelistRemove") return selections.whitelist.slice();
+        if (action === "unban") return selections.banned.slice();
+        if (action === "deop") {
+            var withOps = selections.online.slice();
+            for (var i = 0; i < selections.ops.length; i += 1) {
+                if (withOps.indexOf(selections.ops[i]) < 0) withOps.push(selections.ops[i]);
+            }
+            return withOps;
         }
-        return { type: "text", style: "subtitle", text: text };
+        if (action === "whitelistOn" || action === "whitelistOff"
+                || action === "whitelistReload" || action === "say") {
+            return [""];
+        }
+        return playerTargets();
     }
 
-    function flagList(entry, ctx) {
-        var flags = [];
-        if (ctx.whitelist[entry]) { flags.push("白名单"); }
-        if (ctx.ops[entry]) { flags.push("管理员"); }
-        if (ctx.banned[entry]) { flags.push("已封禁"); }
-        return flags;
+    function targetHint(action) {
+        if (action === "whitelistRemove") return "请先在「白名单」表中勾选玩家";
+        if (action === "unban") return "请先在「封禁名单」表中勾选玩家";
+        if (action === "deop") return "请先在「在线玩家」或「OP 名单」中勾选玩家";
+        return "请先在「在线玩家」或「已知玩家」表中勾选玩家";
     }
 
-    function playerGroups(players, ctx) {
-        var blocks = [];
-        var shown = trimmed(players);
-        for (var i = 0; i < shown.length; i++) {
-            blocks.push(playerCaption(shown[i], flagList(shown[i], ctx)));
-            blocks.push({ type: "buttons", items: actionsForPlayer(shown[i], ctx) });
+    function pruneSelections() {
+        function keep(values, rows) {
+            var allowed = {};
+            for (var i = 0; i < rows.length; i += 1) allowed[rows[i]] = true;
+            var result = [];
+            for (var j = 0; j < values.length; j += 1) {
+                if (allowed[values[j]]) result.push(values[j]);
+            }
+            return result;
         }
-        if (players.length > shown.length) {
-            blocks.push({ type: "text", style: "hint",
-                          text: "只列出前 " + shown.length + " 位，其余可用表格对照玩家名后另行处理。" });
-        }
-        return blocks;
+        selections.online = keep(selections.online, dashboard.online.names || []);
+        selections.whitelist = keep(selections.whitelist, namesOf(dashboard.whitelist));
+        selections.ops = keep(selections.ops, namesOf(dashboard.ops));
+        selections.banned = keep(selections.banned, namesOf(dashboard.banned));
+        selections.known = keep(selections.known, namesOf(dashboard.known));
     }
 
-    function removeRow(label, action, entries, ctx, glyph) {
-        var blocks = [];
-        var list = entries;
-        if (!list.length) {
-            return blocks;
+    function namesOf(entries) {
+        var result = [];
+        for (var i = 0; i < entries.length; i += 1) {
+            if (entries[i] && entries[i].name) result.push(entries[i].name);
         }
-        var items = [];
-        var shown = trimmed(list);
-        for (var i = 0; i < shown.length; i++) {
-            items.push(button(shown[i], action, ctx.server, shown[i], "", "", "outline", glyph,
-                              label + "：" + shown[i]));
-        }
-        blocks.push({ type: "text", style: "caption", text: label + "（点击玩家名）" });
-        blocks.push({ type: "buttons", items: items });
-        if (list.length > shown.length) {
-            blocks.push({ type: "text", style: "hint",
-                          text: "名单较长，只列出前 " + shown.length + " 位，其余请在「控制台」页处理。" });
-        }
-        return blocks;
+        return result;
     }
 
-    function tableBlock(columns, rows, title) {
-        var block = { type: "table", columns: columns, rows: rows };
-        if (title) {
-            block.title = title;
-        }
-        return block;
+    function dataTable(title, columns, rows, key, rowIds, selected) {
+        return {
+            type: "table",
+            title: title,
+            columns: columns,
+            rows: rows,
+            selectable: true,
+            key: key,
+            rowIds: rowIds,
+            selected: selected
+        };
     }
 
     function render() {
-        var blocks = [];
-        var data = state.data;
+        var records = mcsm.servers.list() || [];
+        var current = dashboard.server || compactServer(selectedRecord());
+        dashboard.servers = compactServers(records);
+        pruneSelections();
 
-        blocks.push({ type: "heading", text: "玩家管理" });
+        var blocks = [];
         blocks.push({
             type: "text",
             style: "hint",
-            text: "先在「服务器」页选中要管理的服务器，再回到本页。数据约每 20 秒自动刷新；"
-                + "每个玩家名下面的一排按钮就是对他的操作，文案（标题 / 理由 / 私信）在页面底部的 "
-                + "texts.json 里改。"
+            text: "按管理器当前选中的服务器工作。运行中的服务器通过 RCON 执行；停止时可安全修改白名单、OP 与封禁名单文件。"
         });
-
-        if (state.error) {
-            blocks.push({ type: "text", style: "caption", text: "读取失败：" + state.error });
-        }
-        if (!data) {
-            blocks.push({ type: "text", style: "hint", text: "正在读取服务器状态…" });
-            mcsm.ui.setPageContent(pageId, blocks);
-            return;
-        }
-        if (!data.server) {
-            var summaries = data.servers || [];
-            var lines = [];
-            for (var s = 0; s < summaries.length; s++) {
-                lines.push((summaries[s].name || summaries[s].id) + "（" + summaries[s].id + "）");
-            }
-            blocks.push({ type: "text", style: "caption",
-                          text: lines.length ? "管理器里已有服务器：" + lines.join("、")
-                                             : "管理器里还没有服务器。" });
-            blocks.push({ type: "text", style: "hint",
-                          text: "请先在「服务器」页创建或选中一台服务器。" });
-            mcsm.ui.setPageContent(pageId, blocks);
-            return;
+        if (busy) {
+            blocks.push({ type: "text", style: "caption", text: "正在执行操作，请稍候…" });
         }
 
-        var server = data.server.id;
-        var online = data.online || { names: [], count: 0, max: null };
-        var rconOk = data.rcon ? data.rcon.ok : false;
-        var whitelist = data.whitelist || [];
-        var ops = data.ops || [];
-        var banned = data.banned || [];
-        var known = data.known || [];
-        var texts = data.texts || {};
-
-        var ctx = {
-            server: server,
-            whitelist: {},
-            ops: {},
-            banned: {},
-            texts: texts
-        };
-        for (var i1 = 0; i1 < whitelist.length; i1++) {
-            ctx.whitelist[nameOf(whitelist[i1]).toLowerCase()] = true;
-        }
-        for (var i2 = 0; i2 < ops.length; i2++) {
-            ctx.ops[nameOf(ops[i2]).toLowerCase()] = true;
-        }
-        for (var i3 = 0; i3 < banned.length; i3++) {
-            ctx.banned[nameOf(banned[i3]).toLowerCase()] = true;
-        }
-
-        blocks.push({ type: "keyvalue", items: [
-            ["服务器", (data.server.name || server) + "（" + server + "）"],
-            ["类型 / 版本", (data.server.type || "-") + " / " + (data.server.mcVersion || "-")],
-            ["运行状态", (data.server.running ? "运行中" : "已停止")
-                         + (rconOk ? " · RCON 可用" : " · RCON 不可用")],
-            ["在线玩家", online.count + (online.max ? " / " + online.max : "")],
-            ["白名单", whitelist.length + " 人"
-                       + (data.properties && data.properties["white-list"] ? "（已开启）" : "（已关闭）")],
-            ["OP 管理员", ops.length + " 人"],
-            ["封禁名单", banned.length + " 人"]
-        ] });
-
-        var warns = data.warnings || [];
-        for (var w = 0; w < warns.length; w++) {
-            blocks.push({ type: "text", style: "hint", text: "提示：" + warns[w] });
-        }
-
-        // ------------------------------------------------- 在线玩家（一行一人） ----
-        blocks.push({ type: "divider" });
-        blocks.push({ type: "heading", text: "在线玩家（" + online.names.length + " 人）" });
-        if (online.names.length) {
-            var onlineRows = [];
-            for (var p = 0; p < online.names.length; p++) {
-                var name = online.names[p];
-                var key = name.toLowerCase();
-                onlineRows.push([name, mark(ctx.whitelist[key]), mark(ctx.ops[key]),
-                                 ctx.banned[key] ? "是" : "—"]);
-            }
-            blocks.push(tableBlock(["玩家", "白名单", "管理员", "封禁"], onlineRows));
-            blocks.push({ type: "text", style: "caption",
-                          text: "对在线玩家执行操作（一名玩家一行，按钮只作用于该玩家）" });
-            var groups = playerGroups(online.names, ctx);
-            for (var g = 0; g < groups.length; g++) {
-                blocks.push(groups[g]);
-            }
-        } else {
+        if (!current) {
+            blocks.push({ type: "heading", text: "未选择服务器" });
             blocks.push({
                 type: "text",
                 style: "hint",
-                text: rconOk ? "当前没有玩家在线。" : "无法读取在线玩家：服务器未运行或 RCON 不可用。"
+                text: records.length > 1
+                    ? "请先在「服务器」页选择一台服务器，再回到这里。"
+                    : "还没有服务器，请先在「服务器」页新建或导入一台。"
+            });
+            blocks.push({
+                type: "buttons",
+                items: [{ label: "重新检测", action: "refresh", level: "outline" }]
+            });
+            blocks.push({ type: "log", title: "操作日志", text: lastResult });
+            mcsm.ui.setPageContent(pageId, blocks);
+            return;
+        }
+
+        var onlineCount = Number(dashboard.online.count) || (dashboard.online.names || []).length;
+        var onlineMax = dashboard.online.max ? " / " + dashboard.online.max : "";
+        blocks.push({
+            type: "keyvalue",
+            items: [
+                ["当前服务器", current.name + "（" + current.id + "）"],
+                ["运行状态", statusLabel(current.status, current.status === "running")],
+                ["在线玩家", onlineCount + onlineMax],
+                ["RCON", dashboard.rcon.ok ? "已连接" : "不可用：" + text(dashboard.rcon.error)],
+                ["白名单", dashboard.properties["white-list"] ? "开启" : "关闭"]
+            ]
+        });
+
+        if (dashboard.warnings && dashboard.warnings.length) {
+            blocks.push({
+                type: "text",
+                style: "caption",
+                text: dashboard.warnings.join("；")
             });
         }
+        blocks.push({
+            type: "buttons",
+            items: [
+                { label: "刷新数据", action: "refresh", level: "outline" },
+                { label: "全不选", action: "clear-selection", level: "outline" }
+            ]
+        });
 
-        // ---------------------------------------------------------------- 白名单 ----
         blocks.push({ type: "divider" });
-        blocks.push({ type: "heading", text: "白名单（" + whitelist.length + " 人）" });
-        if (whitelist.length) {
-            var wlRows = [];
-            for (var i4 = 0; i4 < whitelist.length; i4++) {
-                var wlName = nameOf(whitelist[i4]);
-                wlRows.push([wlName, online.names.indexOf(wlName) >= 0 ? "在线" : "离线",
-                             whitelist[i4].uuid || "-"]);
-            }
-            blocks.push(tableBlock(["玩家", "状态", "UUID"], wlRows));
-            var wlButtons = removeRow("移出白名单", "whitelistRemove", names(whitelist), ctx, "－");
-            for (var r1 = 0; r1 < wlButtons.length; r1++) {
-                blocks.push(wlButtons[r1]);
-            }
+        blocks.push({ type: "heading", text: "在线玩家" });
+        var onlineRows = [];
+        var onlineIds = [];
+        for (var i = 0; i < (dashboard.online.names || []).length; i += 1) {
+            var player = text(dashboard.online.names[i]);
+            onlineIds.push(player);
+            onlineRows.push([player, "在线"]);
+        }
+        if (onlineRows.length) {
+            blocks.push(dataTable("在线玩家", ["玩家", "状态"], onlineRows,
+                                  "online", onlineIds, selections.online));
         } else {
-            blocks.push({ type: "text", style: "hint", text: "白名单为空。" });
+            blocks.push({
+                type: "text",
+                style: "caption",
+                text: dashboard.rcon.ok ? "当前没有在线玩家。" : "无法通过 RCON 查询在线玩家。"
+            });
         }
-        blocks.push({ type: "buttons", items: [
-            button("开启白名单", "whitelistOn", server, "", "", "", "primary", "▣", "已请求开启白名单"),
-            button("关闭白名单", "whitelistOff", server, "", "", "", "outline", "▢", "已请求关闭白名单"),
-            button("重载白名单文件", "whitelistReload", server, "", "", "", "outline", "⟳", "已请求重载白名单")
-        ] });
-
-        // ------------------------------------------------------------------- OP ----
-        blocks.push({ type: "divider" });
-        blocks.push({ type: "heading", text: "OP 管理员（" + ops.length + " 人）" });
-        if (ops.length) {
-            var opRows = [];
-            for (var i5 = 0; i5 < ops.length; i5++) {
-                var opName = nameOf(ops[i5]);
-                opRows.push([opName, String(ops[i5].level || 4),
-                             online.names.indexOf(opName) >= 0 ? "在线" : "离线"]);
-            }
-            blocks.push(tableBlock(["管理员", "等级", "状态"], opRows));
-            var opButtons = removeRow("取消 OP", "deop", names(ops), ctx, "☆");
-            for (var r2 = 0; r2 < opButtons.length; r2++) {
-                blocks.push(opButtons[r2]);
-            }
-        } else {
-            blocks.push({ type: "text", style: "hint", text: "还没有管理员。" });
-        }
-
-        // -------------------------------------------------------------- 封禁名单 ----
-        blocks.push({ type: "divider" });
-        blocks.push({ type: "heading", text: "封禁名单（" + banned.length + " 人）" });
-        if (banned.length) {
-            var banRows = [];
-            for (var i6 = 0; i6 < banned.length; i6++) {
-                banRows.push([nameOf(banned[i6]), banned[i6].reason || "-", banned[i6].expires || "-"]);
-            }
-            blocks.push(tableBlock(["玩家", "原因", "到期"], banRows));
-            var banButtons = removeRow("解除封禁", "unban", names(banned), ctx, "✔");
-            for (var r3 = 0; r3 < banButtons.length; r3++) {
-                blocks.push(banButtons[r3]);
-            }
-        } else {
-            blocks.push({ type: "text", style: "hint", text: "封禁名单为空。" });
-        }
-
-        // -------------------------------------------------------- 已知玩家（离线） ----
-        var knownToShow = [];
-        for (var i7 = 0; i7 < known.length; i7++) {
-            var kName = nameOf(known[i7]);
-            if (!kName) {
-                continue;
-            }
-            if (ctx.whitelist[kName.toLowerCase()] && ctx.ops[kName.toLowerCase()]
-                && ctx.banned[kName.toLowerCase()]) {
-                continue;
-            }
-            knownToShow.push(kName);
-        }
-        blocks.push({ type: "divider" });
-        blocks.push({ type: "heading", text: "已知玩家（可离线管理）" });
+        blocks.push({
+            type: "buttons",
+            items: [
+                { label: "踢出", action: "kick", level: "outline" },
+                { label: "封禁", action: "ban", level: "danger" },
+                { label: "发送标题", action: "title", level: "soft" },
+                { label: "私信", action: "tell", level: "soft" },
+                { label: "击杀", action: "kill", level: "danger" },
+                { label: "设为 OP", action: "op", level: "outline" },
+                { label: "取消 OP", action: "deop", level: "outline" },
+                { label: "加入白名单", action: "whitelistAdd", level: "outline" }
+            ]
+        });
+        blocks.push({
+            type: "buttons",
+            items: [
+                { label: "生存模式", action: "mode-survival", level: "ghost" },
+                { label: "创造模式", action: "mode-creative", level: "ghost" },
+                { label: "冒险模式", action: "mode-adventure", level: "ghost" },
+                { label: "旁观模式", action: "mode-spectator", level: "ghost" },
+                { label: "全服规则提醒", action: "say", level: "soft" }
+            ]
+        });
         blocks.push({
             type: "text",
-            style: "hint",
-            text: "来自 usercache.json（曾进入过服务器的玩家）。服务器未运行时名单操作会直接写入名单文件，"
-                + "重启后生效；正版模式若查不到 UUID 会给出提示。"
+            style: "caption",
+            text: "玩家操作会作用于「在线玩家」和「已知玩家」表中勾选的玩家；离线玩家仅支持名单类操作。"
         });
-        if (knownToShow.length) {
-            var knownRows = [];
-            var shownKnown = trimmed(knownToShow);
-            for (var i8 = 0; i8 < shownKnown.length; i8++) {
-                var uuids = "";
-                for (var i9 = 0; i9 < known.length; i9++) {
-                    if (nameOf(known[i9]) === shownKnown[i8]) {
-                        uuids = known[i9].uuid || "-";
-                    }
-                }
-                knownRows.push([shownKnown[i8], mark(ctx.whitelist[shownKnown[i8].toLowerCase()]),
-                                mark(ctx.ops[shownKnown[i8].toLowerCase()]),
-                                mark(ctx.banned[shownKnown[i8].toLowerCase()]), uuids]);
-            }
-            blocks.push(tableBlock(["玩家", "白名单", "管理员", "封禁", "UUID"], knownRows));
-            blocks.push({ type: "text", style: "caption", text: "对已知玩家执行操作（一名玩家一行）" });
-            for (var k = 0; k < shownKnown.length; k++) {
-                var person = shownKnown[k];
-                var items = [];
-                if (!ctx.whitelist[person.toLowerCase()]) {
-                    items.push(button("加入白名单", "whitelistAdd", server, person, "", "", "primary", "＋"));
-                } else {
-                    items.push(button("移出白名单", "whitelistRemove", server, person, "", "", "outline", "－"));
-                }
-                if (!ctx.ops[person.toLowerCase()]) {
-                    items.push(button("设为 OP", "op", server, person, "", "", "primary", "★"));
-                } else {
-                    items.push(button("取消 OP", "deop", server, person, "", "", "outline", "☆"));
-                }
-                if (!ctx.banned[person.toLowerCase()]) {
-                    items.push(button("封禁", "ban", server, person, texts.banReason, "", "danger", "⛔"));
-                } else {
-                    items.push(button("解封", "unban", server, person, "", "", "outline", "✔"));
-                }
-                blocks.push(playerCaption(person, flagList(person, ctx)));
-                blocks.push({ type: "buttons", items: items });
-            }
-            if (knownToShow.length > shownKnown.length) {
-                blocks.push({ type: "text", style: "hint",
-                              text: "只列出前 " + shownKnown.length + " 位，其余可用表格对照名字后另行处理。" });
+
+        blocks.push({ type: "divider" });
+        blocks.push({ type: "heading", text: "白名单" });
+        var whitelistRows = [];
+        var whitelistIds = [];
+        for (var w = 0; w < dashboard.whitelist.length; w += 1) {
+            var allowed = dashboard.whitelist[w];
+            whitelistIds.push(text(allowed.name));
+            whitelistRows.push([text(allowed.name), clip(allowed.uuid, 36)]);
+        }
+        if (whitelistRows.length) {
+            blocks.push(dataTable("白名单玩家", ["玩家", "UUID"], whitelistRows,
+                                  "whitelist", whitelistIds, selections.whitelist));
+        } else {
+            blocks.push({ type: "text", style: "caption", text: "白名单为空。" });
+        }
+        blocks.push({
+            type: "buttons",
+            items: [
+                { label: "移出白名单", action: "whitelistRemove", level: "outline" },
+                { label: "开启白名单", action: "whitelistOn", level: "outline" },
+                { label: "关闭白名单", action: "whitelistOff", level: "outline" },
+                { label: "重载白名单", action: "whitelistReload", level: "soft" }
+            ]
+        });
+
+        blocks.push({ type: "divider" });
+        blocks.push({ type: "heading", text: "OP 名单" });
+        var opRows = [];
+        var opIds = [];
+        for (var o = 0; o < dashboard.ops.length; o += 1) {
+            var operator = dashboard.ops[o];
+            opIds.push(text(operator.name));
+            opRows.push([text(operator.name), text(operator.level || 4), clip(operator.uuid, 36)]);
+        }
+        if (opRows.length) {
+            blocks.push(dataTable("服务器 OP", ["玩家", "等级", "UUID"], opRows,
+                                  "ops", opIds, selections.ops));
+        } else {
+            blocks.push({ type: "text", style: "caption", text: "服务器暂时没有 OP。" });
+        }
+        blocks.push({
+            type: "buttons",
+            items: [
+                { label: "取消选中 OP", action: "deop", level: "outline" }
+            ]
+        });
+
+        blocks.push({ type: "divider" });
+        blocks.push({ type: "heading", text: "封禁名单" });
+        var banRows = [];
+        var banIds = [];
+        for (var b = 0; b < dashboard.banned.length; b += 1) {
+            var banned = dashboard.banned[b];
+            banIds.push(text(banned.name));
+            banRows.push([text(banned.name), clip(banned.reason, 42), text(banned.expires)]);
+        }
+        if (banRows.length) {
+            blocks.push(dataTable("封禁玩家", ["玩家", "理由", "到期"], banRows,
+                                  "banned", banIds, selections.banned));
+        } else {
+            blocks.push({ type: "text", style: "caption", text: "封禁名单为空。" });
+        }
+        blocks.push({
+            type: "buttons",
+            items: [
+                { label: "解除封禁", action: "unban", level: "outline" }
+            ]
+        });
+
+        blocks.push({ type: "divider" });
+        blocks.push({ type: "heading", text: "已知玩家" });
+        var knownRows = [];
+        var knownIds = [];
+        var limit = Math.min(dashboard.known.length, KNOWN_LIMIT);
+        for (var k = 0; k < limit; k += 1) {
+            var known = dashboard.known[k];
+            knownIds.push(text(known.name));
+            knownRows.push([text(known.name), clip(known.uuid, 36)]);
+        }
+        if (knownRows.length) {
+            blocks.push(dataTable("玩家缓存", ["玩家", "UUID"], knownRows,
+                                  "known", knownIds, selections.known));
+            if (dashboard.known.length > limit) {
+                blocks.push({
+                    type: "text",
+                    style: "caption",
+                    text: "只显示前 " + limit + " 位已知玩家，共 " + dashboard.known.length + " 位。"
+                });
             }
         } else {
-            blocks.push({ type: "text", style: "hint", text: "没有可管理的已知玩家。" });
+            blocks.push({ type: "text", style: "caption", text: "还没有已知玩家缓存。" });
         }
 
-        // -------------------------------------------------------------- 文案设置 ----
         blocks.push({ type: "divider" });
-        blocks.push({ type: "heading", text: "按钮文案（可自定义）" });
-        blocks.push({ type: "keyvalue", items: [
-            ["标题", texts.title || "（空）"],
-            ["副标题", texts.subtitle || "（空）"],
-            ["踢出理由", texts.kickReason || "（空）"],
-            ["封禁理由", texts.banReason || "（空）"],
-            ["私信内容", texts.tell || "（空）"]
-        ] });
+        blocks.push({ type: "heading", text: "提示文案" });
+        blocks.push({
+            type: "keyvalue",
+            items: [
+                ["标题", text(dashboard.texts.title)],
+                ["副标题", text(dashboard.texts.subtitle) || "（空）"],
+                ["踢出理由", text(dashboard.texts.kickReason)],
+                ["封禁理由", text(dashboard.texts.banReason)],
+                ["私信", text(dashboard.texts.tell)],
+                ["全服提醒", text(dashboard.texts.broadcast)]
+            ]
+        });
         blocks.push({
             type: "text",
-            style: "hint",
-            text: "改这个文件即可（UTF-8，保存后约 20 秒生效）：" + (data.textsPath || "")
-                + "\n需要一次性发送别的文本时，也可以在「控制台」页直接发 /title、/kick 等原版指令。"
+            style: "caption",
+            text: "文案位于 " + (dashboard.textsPath || "插件私有 data/texts.json")
+                + "，修改后点击「刷新数据」即可重新载入。"
         });
 
-        // ---------------------------------------------------------------- 输出 ----
-        blocks.push({ type: "divider" });
-        blocks.push({
-            type: "log",
-            title: "操作输出",
-            text: "按钮执行的命令与结果会追加到这里。"
-        });
-
+        blocks.push({ type: "log", title: "操作日志", text: lastResult });
         mcsm.ui.setPageContent(pageId, blocks);
     }
 
-    // ---------------------------------------------------------------- 数据 ----
-
-    function fetch(forceRender) {
-        var want = state.server || mcsm.servers.selected() || "";
-        call("dashboard", want ? { server: want } : null, function (data, error) {
-            if (error || !data) {
-                state.error = error || "未知错误";
+    function refresh() {
+        var serial = ++requestSerial;
+        var records = mcsm.servers.list() || [];
+        var current = selectedRecord();
+        render();
+        invoke("dashboard", {
+            server: compactServer(current),
+            servers: compactServers(records)
+        }, function (result) {
+            if (serial !== requestSerial) return;
+            if (!result.ok) {
+                lastResult = "刷新失败：" + result.message;
                 render();
                 return;
             }
-            state.error = "";
-            state.data = data;
-            if (data.server) {
-                state.server = data.server.id;
+            var next = result.data || {};
+            var nextId = next.server ? text(next.server.id) : "";
+            if (lastServerId && nextId && lastServerId !== nextId) {
+                selections = { online: [], whitelist: [], ops: [], banned: [], known: [] };
             }
-            var next = signatureOf(data);
-            if (forceRender || next !== state.signature) {
-                state.signature = next;
-                render();
-            }
+            if (nextId) lastServerId = nextId;
+            dashboard = {
+                servers: next.servers || [],
+                server: next.server || compactServer(current),
+                online: next.online || { names: [], count: 0, max: null },
+                rcon: next.rcon || { ok: false, error: "未返回 RCON 状态" },
+                whitelist: next.whitelist || [],
+                ops: next.ops || [],
+                banned: next.banned || [],
+                known: next.known || [],
+                properties: next.properties || {},
+                texts: next.texts || {},
+                textsPath: next.textsPath || "",
+                textsSource: next.textsSource || "",
+                warnings: next.warnings || []
+            };
+            lastResult = "已刷新：" + (dashboard.server ? dashboard.server.name : current.name)
+                + " · 在线 " + (dashboard.online.names || []).length
+                + " · 白名单 " + dashboard.whitelist.length
+                + " · OP " + dashboard.ops.length
+                + " · 封禁 " + dashboard.banned.length;
+            render();
         });
     }
 
-    // 用户在「服务器」页切换服务器时重新读取
-    mcsm.events.on("server.selected", function (payload) {
-        var id = payload && payload.serverId ? String(payload.serverId) : "";
-        if (id) {
-            state.server = id;
+    function runBatch(action, label, targets, value, value2) {
+        var current = compactServer(selectedRecord());
+        if (!current) {
+            mcsm.toast("请先选择服务器", "warn");
+            return;
         }
-        fetch(true);
+        if (!targets || !targets.length) {
+            mcsm.toast(targetHint(action), "warn");
+            return;
+        }
+        if (busy) {
+            mcsm.toast("上一批操作还没有完成", "warn");
+            return;
+        }
+        if (targets.length > MAX_BATCH) {
+            mcsm.toast("一次最多处理 " + MAX_BATCH + " 位玩家，请减少勾选", "warn");
+            return;
+        }
+
+        busy = true;
+        var index = 0;
+        var succeeded = 0;
+        var failed = [];
+        render();
+
+        function next() {
+            if (index >= targets.length) {
+                busy = false;
+                var message = label + "：成功 " + succeeded + " 项";
+                if (failed.length) {
+                    message += "，失败 " + failed.length + " 项：" + failed.join("；");
+                }
+                lastResult = message;
+                mcsm.toast(message, failed.length ? "warn" : "success");
+                refresh();
+                return;
+            }
+            var player = text(targets[index]);
+            index += 1;
+            invoke("act", {
+                server: current,
+                action: action,
+                player: player,
+                value: value || "",
+                value2: value2 || ""
+            }, function (result) {
+                if (result.ok && result.data && result.data.ok) {
+                    succeeded += 1;
+                } else {
+                    failed.push((player ? player + "：" : "")
+                                + text(result.message || (result.data && result.data.message)
+                                       || "未知错误"));
+                }
+                next();
+            });
+        }
+
+        next();
+    }
+
+    function textValue(key, fallback) {
+        return text(dashboard.texts && dashboard.texts[key] ? dashboard.texts[key] : fallback);
+    }
+
+    function bind(action, handler) {
+        mcsm.ui.onAction(pageId, action, handler);
+    }
+
+    bind("refresh", refresh);
+    bind("clear-selection", function () {
+        selections = { online: [], whitelist: [], ops: [], banned: [], known: [] };
+        lastResult = "已清空表格勾选。";
+        render();
+    });
+    bind("kick", function () {
+        runBatch("kick", "踢出", playerTargets(), textValue("kickReason", "违反服务器规则"));
+    });
+    bind("ban", function () {
+        runBatch("ban", "封禁", playerTargets(), textValue("banReason", "违反服务器规则"));
+    });
+    bind("title", function () {
+        runBatch("title", "发送标题", playerTargets(), textValue("title", "欢迎回来"),
+                 textValue("subtitle", ""));
+    });
+    bind("tell", function () {
+        runBatch("tell", "发送私信", playerTargets(), textValue("tell", "请注意服务器规则"));
+    });
+    bind("kill", function () {
+        runBatch("kill", "击杀", playerTargets());
+    });
+    bind("op", function () {
+        runBatch("op", "设为 OP", playerTargets());
+    });
+    bind("deop", function () {
+        runBatch("deop", "取消 OP", targetsFor("deop"));
+    });
+    bind("whitelistAdd", function () {
+        runBatch("whitelistAdd", "加入白名单", playerTargets());
+    });
+    bind("whitelistRemove", function () {
+        runBatch("whitelistRemove", "移出白名单", targetsFor("whitelistRemove"));
+    });
+    bind("unban", function () {
+        runBatch("unban", "解除封禁", targetsFor("unban"));
+    });
+    bind("say", function () {
+        runBatch("say", "全服广播", [""], textValue("broadcast", "请遵守服务器规则。"));
+    });
+    bind("whitelistOn", function () {
+        runBatch("whitelistOn", "开启白名单", [""]);
+    });
+    bind("whitelistOff", function () {
+        runBatch("whitelistOff", "关闭白名单", [""]);
+    });
+    bind("whitelistReload", function () {
+        runBatch("whitelistReload", "重载白名单", [""]);
+    });
+    bind("mode-survival", function () {
+        runBatch("gamemode", "切换为生存模式", playerTargets(), "survival");
+    });
+    bind("mode-creative", function () {
+        runBatch("gamemode", "切换为创造模式", playerTargets(), "creative");
+    });
+    bind("mode-adventure", function () {
+        runBatch("gamemode", "切换为冒险模式", playerTargets(), "adventure");
+    });
+    bind("mode-spectator", function () {
+        runBatch("gamemode", "切换为旁观模式", playerTargets(), "spectator");
     });
 
-    // 管理器刷新服务器列表后同步一次（只有内容变化才重绘）
+    mcsm.events.on("ui.selection", function (payload) {
+        if (!payload || payload.pageId !== pageId) return;
+        if (hasOwn(selections, payload.key)) {
+            selections[payload.key] = payload.selected || [];
+            render();
+        }
+    });
+    mcsm.events.on("server.selected", function () {
+        lastServerId = "";
+        selections = { online: [], whitelist: [], ops: [], banned: [], known: [] };
+        refresh();
+    });
     mcsm.events.on("servers.refreshed", function () {
-        fetch(false);
+        refresh();
     });
-
-    // 管理器约每 20 秒派发一次环境刷新事件，正好可以当定时器用：重新拉一次快照，
-    // 内容真的变了才重绘（重绘会清空输出框）。
     mcsm.events.on("environment.changed", function () {
-        fetch(false);
+        refresh();
     });
-
     mcsm.events.on("app.ready", function () {
-        fetch(true);
+        refresh();
     });
 
-    fetch(true);
-    mcsm.log("player-admin 前端已加载");
+    render();
+    refresh();
 })();

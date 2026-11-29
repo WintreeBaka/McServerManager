@@ -1,12 +1,14 @@
-# 官方插件（预留）
+# 官方插件
 
 这里用于存放随 McServerManager 一起维护的插件源码。
 
-当前状态：已有 1 个官方插件。
+当前状态：已有 3 个官方插件，均使用 API 2。
 
 | 插件 | 作用域 | 说明 |
 | --- | --- | --- |
-| [`player-admin/`](player-admin/) | global（前端 + 后端） | 玩家管理：白名单 / 封禁 / OP 名单，以及踢出、标题、私信、游戏模式等在线/离线操作 |
+| [`player-admin/`](player-admin/) | global（前端 + 后端） | 玩家管理 2.0.0：白名单 / 封禁 / OP 名单，以及在线玩家操作与离线名单管理 |
+| [`container-porter/`](container-porter/) | global（前端 + 后端） | 容器搬运工：导出、导入服务器数据与镜像 |
+| [`container-porter-cli/`](container-porter-cli/) | backend | 容器搬运工的命令行版本 |
 
 想先看能做什么，可以参考示例：
 

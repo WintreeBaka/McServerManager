@@ -945,9 +945,15 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         Push-Location $officialDir
         try { & $zipTool a -tzip $officialZip "." -y -bso0 -bsp0 | Out-Null } finally { Pop-Location }
         $official = Invoke-Cli @("plugin", "package", "inspect", "--zip", $officialZip) -AllowFailure
-        Write-Result "official API 1 package is blocked pending migration" `
-            ((-not $official.ok) -and $official.error.detail -match "apiVersion") `
-            ("code=" + $official.error.code + " detail=" + $official.error.detail)
+        $officialPerms = @($official.data.permissions)
+        Write-Result "official player-admin package is API 2/global" `
+            ($official.ok -and $official.data.version -eq "2.0.0" -and
+                $official.data.apiVersion -eq 2 -and $official.data.scope -eq "global" -and
+                $officialPerms -contains "filesystem.server.read" -and
+                $officialPerms -contains "filesystem.server.write" -and
+                -not ($officialPerms -contains "filesystem.data")) `
+            ("version=" + $official.data.version + " apiVersion=" + $official.data.apiVersion +
+                " scope=" + $official.data.scope + " code=" + $official.error.code)
     }
 
     # ------------------------------------------------- audit regressions -----

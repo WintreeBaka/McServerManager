@@ -1,5 +1,24 @@
 # 更新日志
 
+## 玩家管理插件 2.0.0（2026-11-29）
+
+### API 2 迁移
+
+* 官方 player-admin 从 API 1 迁移到 API 2，版本升至 `2.0.0`，作用域保持 `global`；
+  最低管理器版本为 `1.3.0`。
+* 权限收敛为 `ui.pages`、`servers.read`、`filesystem.server.read`、
+  `filesystem.server.write` 与 `network.outbound`；移除旧 API 的 `servers.control`、
+  `console.send`、`config.write` 和 `filesystem.data`。
+* 后端不再读取全局 `servers.json`，也不依赖 `MCSM_BACKEND` / `MCSM_HOME`。前端将当前服务器的
+  安全记录传入后端，目录必须位于受管理的 `servers` 根目录内。
+* 新增原生 Node Source RCON，替代经 `mcsm-cli` 转发命令；在线玩家列表与操作通过网络直接完成，
+  不需要 `process.spawn`。插件自身校验 `network.outbound`，未授权时禁用 RCON 和 Mojang 查询。
+  服务器运行但 RCON 不可用时拒绝直接改名单文件。
+* 在线名单、白名单、OP、封禁和已知玩家改为可勾选表格配合批量操作；同步修复旧前端源码中的
+  中文乱码，并保留自定义 `texts.json`。名单 JSON 损坏时拒绝写入，不会把原文件静默覆盖为空名单。
+* 更新官方插件冒烟断言与文档，新增路径安全、离线 UUID、网络权限门禁、损坏名单保护、
+  运行态保护、RCON 分片响应和 JSON-Line 入口单元测试。
+
 ## 1.3.1（2026-11-28）
 
 ### 界面修复
