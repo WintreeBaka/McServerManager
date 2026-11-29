@@ -297,36 +297,16 @@ void SettingsPage::showNeverClickWarning()
 
 QWidget *SettingsPage::buildExperimentalPage()
 {
-    // 实验性功能页面：内容暂时留空，等后续实验性能力确定后再填入。
     auto *card = new CardFrame(this);
     auto *layout = CardFrame::verticalLayout(card, 20, 14);
-    layout->addWidget(makeSectionHeader(
-        QStringLiteral("实验性功能"),
-        QStringLiteral("这里预留给还在打磨中的能力，目前暂时为空"),
-        nullptr, card));
-    auto *placeholder = makeLabel(
-        QStringLiteral("暂时没有实验性内容。\n\n"
-                       "当前已开放的实验性能力是「本机 JDK」，它属于运行环境的一部分，"
-                       "已经移动到「运行环境」页面：在那里可以扫描本机已安装的 JDK，"
-                       "新建服务器时选择克隆一份直接运行（不经过 Docker 容器）。"),
-        QStringLiteral("hint"), card);
-    placeholder->setWordWrap(true);
-    layout->addWidget(placeholder);
-
-    auto *easterEggCard = new CardFrame(this);
-    easterEggCard->setVariant(CardFrame::Alt);
-    auto *easterEggLayout = CardFrame::verticalLayout(easterEggCard, 20, 12);
-    easterEggLayout->addWidget(makeSectionHeader(
-        QStringLiteral("彩蛋"),
-        QStringLiteral("这里有一个不该出现在实验性功能里的按钮。"),
-        nullptr, easterEggCard));
-    auto *neverClick = new GradientButton(QStringLiteral("千万别点"), easterEggCard);
+    layout->addWidget(makeSectionHeader(QStringLiteral("实验性功能"), QString(), nullptr, card));
+    auto *neverClick = new GradientButton(QStringLiteral("千万别点"), card);
     neverClick->setStyle(GradientButton::Danger);
     neverClick->setMinimumWidth(132);
-    easterEggLayout->addWidget(neverClick, 0, Qt::AlignLeft);
+    layout->addWidget(neverClick, 0, Qt::AlignLeft);
     connect(neverClick, &QPushButton::clicked, this, &SettingsPage::showNeverClickWarning);
 
-    return wrapPage({card, easterEggCard}, this);
+    return wrapPage({card}, this);
 }
 
 QWidget *SettingsPage::buildJdkCard()
