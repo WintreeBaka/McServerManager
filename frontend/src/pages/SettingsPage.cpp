@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDesktopServices>
+#include <QDialog>
 #include <QFileDialog>
 #include <QFontComboBox>
 #include <QHBoxLayout>
@@ -239,6 +240,61 @@ QWidget *SettingsPage::buildPluginPage()
     return wrapPage({m_pluginsPage}, this);
 }
 
+void SettingsPage::showNeverClickWarning()
+{
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("neverClickWarningDialog"));
+    dialog.setWindowTitle(QStringLiteral("最后的警告"));
+    dialog.setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
+    dialog.setModal(true);
+    dialog.setFixedWidth(600);
+    dialog.setAttribute(Qt::WA_StyledBackground, true);
+    dialog.setAutoFillBackground(true);
+    AppContext::applyDialogSurface(&dialog);
+
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->setContentsMargins(26, 24, 26, 22);
+    layout->setSpacing(18);
+
+    auto *warningCard = new CardFrame(&dialog);
+    warningCard->setVariant(CardFrame::Alt);
+    auto *warningLayout = CardFrame::verticalLayout(warningCard, 18, 10);
+    auto *warningTitle = makeLabel(QStringLiteral("最后的警告"), QStringLiteral("subtitle"),
+                                   warningCard);
+    warningTitle->setStyleSheet(
+        QStringLiteral("color: %1;").arg(ThemeManager::instance()->palette().danger.name()));
+    warningLayout->addWidget(warningTitle);
+    auto *message = makeLabel(
+        QStringLiteral("MCSM作者不会受理由千万别点造成的任何Bug，这是最后的警告，是否继续操作？"),
+        QStringLiteral("subtitle"), warningCard);
+    message->setObjectName(QStringLiteral("neverClickWarningText"));
+    message->setWordWrap(true);
+    warningLayout->addWidget(message);
+    layout->addWidget(warningCard);
+
+    auto *buttons = new QHBoxLayout();
+    buttons->addStretch(1);
+    auto *confirm = new GradientButton(QStringLiteral("确定"), &dialog);
+    confirm->setStyle(GradientButton::Outline);
+    confirm->setMinimumWidth(116);
+    auto *dangerConfirm = new GradientButton(QStringLiteral("确定"), &dialog);
+    dangerConfirm->setStyle(GradientButton::Danger);
+    dangerConfirm->setMinimumWidth(116);
+    buttons->addWidget(confirm);
+    buttons->addWidget(dangerConfirm);
+    layout->addLayout(buttons);
+
+    connect(confirm, &QPushButton::clicked, &dialog, &QDialog::accept);
+    connect(dangerConfirm, &QPushButton::clicked, &dialog, &QDialog::accept);
+    dialog.adjustSize();
+
+    if (dialog.exec() == QDialog::Accepted) {
+        safeOpenUrl(QStringLiteral(
+            "https://www.bilibili.com/video/BV1GJ411x7h7/"
+            "?spm_id_from=333.337.search-card.all.click&vd_source=b6c7e1aec7b78bd20dde795beaa6a0c3"));
+    }
+}
+
 QWidget *SettingsPage::buildExperimentalPage()
 {
     // 实验性功能页面：内容暂时留空，等后续实验性能力确定后再填入。
@@ -256,7 +312,21 @@ QWidget *SettingsPage::buildExperimentalPage()
         QStringLiteral("hint"), card);
     placeholder->setWordWrap(true);
     layout->addWidget(placeholder);
-    return wrapPage({card}, this);
+
+    auto *easterEggCard = new CardFrame(this);
+    easterEggCard->setVariant(CardFrame::Alt);
+    auto *easterEggLayout = CardFrame::verticalLayout(easterEggCard, 20, 12);
+    easterEggLayout->addWidget(makeSectionHeader(
+        QStringLiteral("彩蛋"),
+        QStringLiteral("这里有一个不该出现在实验性功能里的按钮。"),
+        nullptr, easterEggCard));
+    auto *neverClick = new GradientButton(QStringLiteral("千万别点"), easterEggCard);
+    neverClick->setStyle(GradientButton::Danger);
+    neverClick->setMinimumWidth(132);
+    easterEggLayout->addWidget(neverClick, 0, Qt::AlignLeft);
+    connect(neverClick, &QPushButton::clicked, this, &SettingsPage::showNeverClickWarning);
+
+    return wrapPage({card, easterEggCard}, this);
 }
 
 QWidget *SettingsPage::buildJdkCard()

@@ -50,6 +50,7 @@ private:
 
     void setSection(int index);
     void updateNavState();
+    void showNeverClickWarning();
     void refreshJdkList();
     /// Enables / disables the host JDK card depending on the experimental switch.
     void updateJdkSection();
