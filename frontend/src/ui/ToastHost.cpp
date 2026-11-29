@@ -7,6 +7,7 @@
 #include <QParallelAnimationGroup>
 #include <QPropertyAnimation>
 #include <QTimer>
+#include <QVariantAnimation>
 #include <QVBoxLayout>
 
 #include "app/Easing.h"
@@ -91,8 +92,8 @@ void ToastHost::push(const QString &message, const QString &level, int timeoutMs
 
     auto *holder = new QWidget(this);
     holder->setProperty("mcsmToastHolder", true);
-    holder->setMaximumHeight(0);
-    holder->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    holder->setFixedHeight(0);
+    holder->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     auto *card = new CardFrame(holder);
     card->setVariant(CardFrame::Surface);
@@ -133,16 +134,19 @@ void ToastHost::push(const QString &message, const QString &level, int timeoutMs
     raise();
     reposition();
 
-    // Animate reveal height and opacity together. The layout owns positions, so
-    // this keeps the stack aligned while survivors are pushed upward naturally.
+    // Animate the holder's real geometry. Animating only maximumHeight left the
+    // holder at zero height when the parent layout had already activated, which
+    // made every notification invisible.
     m_layout->invalidate();
     m_layout->activate();
 
-    const int targetHeight = qMax(44, card->sizeHint().height());
+    const int cardWidth = width();
+    const int textWidth = qMax(1, cardWidth - 28 - 26 - 10);
+    const int targetHeight = qMax(44, qMax(26, text->heightForWidth(textWidth)) + 28);
     const bool animations = ThemeManager::instance()->animationsEnabled();
-    card->setGeometry(animations ? width() : 0, 0, width(), targetHeight);
+    card->setGeometry(animations ? cardWidth : 0, 0, cardWidth, targetHeight);
     if (!animations) {
-        holder->setMaximumHeight(targetHeight);
+        holder->setFixedHeight(targetHeight);
         card->move(0, 0);
         effect->setOpacity(1.0);
     } else {
@@ -152,18 +156,25 @@ void ToastHost::push(const QString &message, const QString &level, int timeoutMs
         fade->setEasingCurve(Easing::entrance());
         fade->setStartValue(0.0);
         fade->setEndValue(1.0);
-        auto *reveal = new QPropertyAnimation(holder, "maximumHeight", group);
+        auto *reveal = new QVariantAnimation(group);
         reveal->setDuration(Easing::normal());
         reveal->setEasingCurve(Easing::entrance());
         reveal->setStartValue(0);
         reveal->setEndValue(targetHeight);
+        connect(reveal, &QVariantAnimation::valueChanged, this,
+                [this, holder](const QVariant &value) {
+                    holder->setFixedHeight(value.toInt());
+                    holder->updateGeometry();
+                    m_layout->invalidate();
+                    m_layout->activate();
+                });
         auto *slide = new QPropertyAnimation(card, "pos", group);
         slide->setDuration(Easing::normal());
         slide->setEasingCurve(Easing::entrance());
-        slide->setStartValue(QPoint(width(), 0));
+        slide->setStartValue(QPoint(cardWidth, 0));
         slide->setEndValue(QPoint(0, 0));
         connect(group, &QParallelAnimationGroup::finished, holder, [holder, card, targetHeight]() {
-            holder->setMaximumHeight(targetHeight);
+            holder->setFixedHeight(targetHeight);
             card->setGeometry(0, 0, holder->width(), targetHeight);
         });
         group->start(QAbstractAnimation::DeleteWhenStopped);
@@ -214,11 +225,18 @@ void ToastHost::dismissToast(QWidget *holder, bool immediate)
         fade->setStartValue(startOpacity);
         fade->setEndValue(0.0);
     }
-    auto *contract = new QPropertyAnimation(holder, "maximumHeight", group);
+    auto *contract = new QVariantAnimation(group);
     contract->setDuration(Easing::fast());
     contract->setEasingCurve(Easing::standard());
     contract->setStartValue(qMax(0, holder->height()));
     contract->setEndValue(0);
+    connect(contract, &QVariantAnimation::valueChanged, this,
+            [this, holder](const QVariant &value) {
+                holder->setFixedHeight(value.toInt());
+                holder->updateGeometry();
+                m_layout->invalidate();
+                m_layout->activate();
+            });
     auto *slide = new QPropertyAnimation(card, "pos", group);
     slide->setDuration(Easing::fast());
     slide->setEasingCurve(Easing::standard());

@@ -6,11 +6,13 @@
 #include <QDialog>
 #include <QDir>
 #include <QFileInfo>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSet>
 #include <QTimer>
 #include <QUrl>
@@ -315,7 +317,8 @@ void PluginExtensionsPage::managePermissions(const QJsonObject &plugin)
 
     QDialog dialog(this);
     dialog.setWindowTitle(QStringLiteral("管理插件权限"));
-    dialog.setMinimumWidth(580);
+    dialog.setMinimumSize(620, 420);
+    dialog.resize(660, 560);
     auto *layout = new QVBoxLayout(&dialog);
     layout->setContentsMargins(22, 20, 22, 18);
     layout->setSpacing(10);
@@ -330,6 +333,20 @@ void PluginExtensionsPage::managePermissions(const QJsonObject &plugin)
     warning->setWordWrap(true);
     layout->addWidget(warning);
 
+    auto *permissionScroll = new QScrollArea(&dialog);
+    permissionScroll->setWidgetResizable(true);
+    permissionScroll->setFrameShape(QFrame::NoFrame);
+    permissionScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    permissionScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    permissionScroll->viewport()->setAutoFillBackground(false);
+    auto *permissionList = new QWidget(permissionScroll);
+    permissionList->setAutoFillBackground(false);
+    auto *permissionLayout = new QVBoxLayout(permissionList);
+    permissionLayout->setContentsMargins(0, 0, 0, 0);
+    permissionLayout->setSpacing(6);
+    permissionScroll->setWidget(permissionList);
+    layout->addWidget(permissionScroll, 1);
+
     QVector<QCheckBox *> checks;
     for (const QJsonValue &value : details) {
         const QJsonObject detail = value.toObject();
@@ -338,16 +355,19 @@ void PluginExtensionsPage::managePermissions(const QJsonObject &plugin)
             QStringLiteral("%1 (%2) · %3")
                 .arg(detail.value(QStringLiteral("label")).toString(id), id,
                      detail.value(QStringLiteral("risk")).toString()),
-            &dialog);
+            permissionList);
+        check->setMinimumHeight(28);
+        check->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         check->setToolTip(detail.value(QStringLiteral("description")).toString());
         check->setChecked(granted.contains(id));
         check->setProperty("permissionId", id);
-        layout->addWidget(check);
+        permissionLayout->addWidget(check);
         checks.append(check);
     }
     if (checks.isEmpty())
-        layout->addWidget(makeLabel(QStringLiteral("该插件没有声明任何能力。"),
-                                    QStringLiteral("hint"), &dialog));
+        permissionLayout->addWidget(makeLabel(QStringLiteral("该插件没有声明任何能力。"),
+                                              QStringLiteral("hint"), permissionList));
+    permissionLayout->addStretch(1);
 
     auto *buttons = new QHBoxLayout();
     buttons->addStretch(1);

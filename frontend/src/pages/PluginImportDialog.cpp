@@ -3,6 +3,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QCheckBox>
+#include <QFrame>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -10,6 +11,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSet>
 #include <QStackedWidget>
 #include <QVBoxLayout>
@@ -23,7 +25,8 @@ PluginImportDialog::PluginImportDialog(QWidget *parent)
     : QDialog(parent)
 {
     setWindowTitle(QStringLiteral("添加插件"));
-    setMinimumSize(660, 560);
+    setMinimumSize(660, 680);
+    resize(720, 760);
     setModal(true);
 
     auto *root = new QVBoxLayout(this);
@@ -167,6 +170,7 @@ QWidget *PluginImportDialog::buildResultPane()
     layout->addWidget(m_details, 1);
 
     m_permissionPane = new QWidget(card);
+    m_permissionPane->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
     auto *permissionOuter = new QVBoxLayout(m_permissionPane);
     permissionOuter->setContentsMargins(0, 4, 0, 0);
     permissionOuter->setSpacing(8);
@@ -184,10 +188,21 @@ QWidget *PluginImportDialog::buildResultPane()
     selectionRow->addWidget(selectNone);
     selectionRow->addStretch(1);
     permissionOuter->addLayout(selectionRow);
-    m_permissionLayout = new QVBoxLayout();
+    auto *permissionScroll = new QScrollArea(m_permissionPane);
+    permissionScroll->setWidgetResizable(true);
+    permissionScroll->setFrameShape(QFrame::NoFrame);
+    permissionScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    permissionScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    permissionScroll->setMinimumHeight(120);
+    permissionScroll->setMaximumHeight(220);
+    permissionScroll->viewport()->setAutoFillBackground(false);
+    auto *permissionList = new QWidget(permissionScroll);
+    permissionList->setAutoFillBackground(false);
+    m_permissionLayout = new QVBoxLayout(permissionList);
     m_permissionLayout->setContentsMargins(0, 0, 0, 0);
     m_permissionLayout->setSpacing(6);
-    permissionOuter->addLayout(m_permissionLayout);
+    permissionScroll->setWidget(permissionList);
+    permissionOuter->addWidget(permissionScroll, 1);
     connect(selectAll, &QPushButton::clicked, this, [this]() {
         for (QCheckBox *check : m_permissionChecks)
             check->setChecked(true);
@@ -352,6 +367,8 @@ void PluginImportDialog::showPermissionChoices(const QJsonObject &pluginData)
                      detail.value(QStringLiteral("risk")).toString(),
                      added.contains(id) ? QStringLiteral(" · 新增权限") : QString()),
             m_permissionPane);
+        check->setMinimumHeight(28);
+        check->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         check->setToolTip(detail.value(QStringLiteral("description")).toString());
         check->setProperty("permissionId", id);
         check->setChecked(current.contains(id));
@@ -362,9 +379,12 @@ void PluginImportDialog::showPermissionChoices(const QJsonObject &pluginData)
     }
     if (m_permissionChecks.isEmpty())
         m_permissionLayout->addWidget(makeLabel(
-            QStringLiteral("该插件没有声明任何能力。"), QStringLiteral("hint"),
-            m_permissionPane));
+             QStringLiteral("该插件没有声明任何能力。"), QStringLiteral("hint"),
+             m_permissionPane));
+    m_permissionLayout->addStretch(1);
     m_permissionPane->show();
+    m_permissionPane->updateGeometry();
+    adjustSize();
 }
 
 void PluginImportDialog::install()
