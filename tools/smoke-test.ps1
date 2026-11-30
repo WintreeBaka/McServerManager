@@ -19,6 +19,12 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# This suite builds quoted native argument strings that work with Windows
+# PowerShell 5.1. PowerShell 7.3+ re-quotes native arguments by default, which
+# changes the JSON passed through --params, so keep the legacy behavior here.
+if (Get-Variable PSNativeCommandArgumentPassing -ErrorAction SilentlyContinue) {
+    $PSNativeCommandArgumentPassing = "Legacy"
+}
 $projectRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot "script-common.ps1")
 $projectVersion = Get-ProjectVersion -ProjectRoot $projectRoot
