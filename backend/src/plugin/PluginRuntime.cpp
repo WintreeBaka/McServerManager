@@ -109,10 +109,12 @@ bool importServer(const PluginManifest &manifest, const QJsonValue &value,
     }
     if (hasStaging) {
         const QFileInfo stagingInfo(staging);
+        const QString stagingRoot = QDir(AppPaths::pluginDataDir(manifest.id))
+                                        .filePath(QStringLiteral("tmp"));
         if (!stagingInfo.isDir()
-            || !Archive::isInside(AppPaths::pluginDataDir(manifest.id), staging)) {
+            || !Archive::isInside(stagingRoot, staging)) {
             rejectHostAction(outcome, QStringLiteral("PLUGIN_SERVER_IMPORT_INVALID"),
-                             QStringLiteral("导入暂存目录必须位于插件私有数据目录"), staging);
+                             QStringLiteral("导入暂存目录必须位于插件私有 tmp 目录"), staging);
             return false;
         }
         if (QFileInfo::exists(expectedDir)) {
@@ -177,7 +179,7 @@ bool importServer(const PluginManifest &manifest, const QJsonValue &value,
 }
 
 bool exportPluginFile(const PluginManifest &manifest, const QJsonValue &value,
-                      PluginCallOutcome *outcome)
+                      PluginCallOutcome *outcome, QString *exportedPath = nullptr)
 {
     if (!granted(manifest, QStringLiteral("filesystem.export"))) {
         rejectHostAction(outcome, QStringLiteral("PERMISSION_DENIED"),
@@ -204,7 +206,10 @@ bool exportPluginFile(const PluginManifest &manifest, const QJsonValue &value,
     const QString cleanTarget = QDir::cleanPath(QFileInfo(target).absoluteFilePath());
     const QString cleanSource = QDir::cleanPath(sourceInfo.absoluteFilePath());
     if (cleanTarget.compare(cleanSource, Qt::CaseInsensitive) == 0) {
-        outcome->data.insert(QStringLiteral("exportedFile"), cleanTarget);
+        if (exportedPath)
+            *exportedPath = cleanTarget;
+        else
+            outcome->data.insert(QStringLiteral("exportedFile"), cleanTarget);
         return true;
     }
     const QFileInfo targetInfo(cleanTarget);
@@ -228,7 +233,29 @@ bool exportPluginFile(const PluginManifest &manifest, const QJsonValue &value,
                          QStringLiteral("复制导出文件失败"), cleanTarget);
         return false;
     }
-    outcome->data.insert(QStringLiteral("exportedFile"), cleanTarget);
+    if (exportedPath)
+        *exportedPath = cleanTarget;
+    else
+        outcome->data.insert(QStringLiteral("exportedFile"), cleanTarget);
+    return true;
+}
+
+bool exportPluginFiles(const PluginManifest &manifest, const QJsonValue &value,
+                       PluginCallOutcome *outcome)
+{
+    if (!value.isArray() || value.toArray().isEmpty()) {
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_EXPORT_INVALID"),
+                         QStringLiteral("插件返回的批量导出操作必须是非空数组"));
+        return false;
+    }
+    QJsonArray exported;
+    for (const QJsonValue &operation : value.toArray()) {
+        QString exportedPath;
+        if (!exportPluginFile(manifest, operation, outcome, &exportedPath))
+            return false;
+        exported.append(exportedPath);
+    }
+    outcome->data.insert(QStringLiteral("exportedFiles"), exported);
     return true;
 }
 
@@ -590,6 +617,10 @@ PluginCallOutcome PluginRuntime::call(const PluginManifest &manifest,
     }
     if (outcome.ok && response.contains(QStringLiteral("exportFile"))
         && !exportPluginFile(manifest, response.value(QStringLiteral("exportFile")), &outcome)) {
+        return outcome;
+    }
+    if (outcome.ok && response.contains(QStringLiteral("exportFiles"))
+        && !exportPluginFiles(manifest, response.value(QStringLiteral("exportFiles")), &outcome)) {
         return outcome;
     }
     if (!outcome.ok) {

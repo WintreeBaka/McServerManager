@@ -575,7 +575,8 @@ function exportContainer(request, serverId, mode, target, asFile) {
     };
     fs.writeFileSync(path.join(work, "manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
 
-    const bundleName = safeFileName(record.name || serverId) + "-" + stamp() + ".tar";
+    const bundleName = safeFileName(record.name || serverId) + "-" +
+        safeFileName(record.id || serverId) + "-" + stamp() + ".tar";
     const localBundle = path.join(exportsDir, bundleName);
     let bundle = localBundle;
     let exportTarget = "";
@@ -888,14 +889,17 @@ function handle(request) {
         if (target === null) return fail("INVALID_ARGUMENT", "导出目标路径编码无效");
         if (!ids.length) return fail("INVALID_ARGUMENT", "export 缺少服务器 id");
         const files = [];
+        const exportFiles = [];
         for (const serverId of ids) {
             const one = exportContainer(request, serverId, mode === 2 ? 2 : (mode === 1 ? 1 : 0),
                                         target, ids.length === 1);
             if (!one.ok) return one;
             files.push(one.data);
+            if (one.exportFile) exportFiles.push(one.exportFile);
         }
         const totalBytes = files.reduce((sum, item) => sum + (item.sizeBytes || 0), 0);
-        return ok({ files: files, count: files.length, totalBytes: totalBytes, mode: mode });
+        const summary = { files: files, count: files.length, totalBytes: totalBytes, mode: mode };
+        return exportFiles.length ? ok(summary, { exportFiles: exportFiles }) : ok(summary);
     }
     if (method.indexOf("import~") === 0) {
         const parts = method.split("~");

@@ -60,8 +60,8 @@
 > 显式声明 `apiVersion: 2`，安装时默认零权限，用户可在安装页和「插件管理」中逐项授权、撤销。
 > 关闭权限后相关功能可能异常，错误会进入通知和日志。官方玩家管理插件已更新为 API 2。
 >
-> **API 2.1 兼容扩展：**1.3.2 新增服务器快照注入、宿主导入/导出桥接和相关权限。API 2.0
-> 插件无需修改，清单仍写 `apiVersion: 2`；使用新能力的插件应声明 `minManagerVersion: 1.3.2`。
+> **API 2.1 兼容扩展：**1.3.3 新增服务器快照注入、宿主导入/导出桥接和相关权限。API 2.0
+> 插件无需修改，清单仍写 `apiVersion: 2`；使用新能力的插件应声明 `minManagerVersion: 1.3.3`。
 
 | 类型 | 能力 |
 | --- | --- |
@@ -237,7 +237,7 @@ McServerManager/
 
 ```bash
 python tools/static_check.py       # 源码一致性检查（include / 括号 / 声明实现 / 编码陷阱 / CMake 清单）
-powershell -File tools/smoke-test.ps1   # 后端冒烟测试（101 项，含插件权限矩阵，不需要 Docker）
+powershell -File tools/smoke-test.ps1   # 后端冒烟测试（118 项，含插件权限矩阵，不需要 Docker）
 powershell -File tools/gui-smoke.ps1    # 界面冒烟测试（启动、拖拽、快速切页残留对比、截图）
 powershell -File tools/gui-smoke.ps1 -Page settings-runtime -Resize 1100x700 -Screenshot small.png   # 小窗口布局回归
 python tools/check-endpoints.py    # 检查上游 API（Mojang / Paper / Purpur / Fabric / Modrinth…）可用性
@@ -307,7 +307,7 @@ python tools/static_check.py && powershell -File tools/smoke-test.ps1
 
 ```bash
 python tools/static_check.py                  # 源码一致性检查
-powershell -File tools/smoke-test.ps1         # 后端冒烟测试（101 项，含插件权限矩阵）
+powershell -File tools/smoke-test.ps1         # 后端冒烟测试（118 项，含插件权限矩阵）
 powershell -File tools/gui-smoke.ps1          # 界面冒烟测试（拖拽 / 快速切页 / 截图）
 powershell -File tools/ui-perf.ps1            # 界面 CPU 测量（空闲 / 快速切页）
 ```

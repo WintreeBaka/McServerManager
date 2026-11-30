@@ -1,6 +1,6 @@
 # McServerManager 插件接口说明（Plugin SDK）
 
-版本：**API 2.1（apiVersion 2）** · 适用于 McServerManager 1.3.2 及以上
+版本：**API 2.1（apiVersion 2）** · 适用于 McServerManager 1.3.3 及以上
 
 > **破坏性升级：McServerManager 1.3.0 不再执行 API 1 管理器插件。**
 > 插件必须把 `plugin.json` 的 `apiVersion` 改为 `2`，并在 `permissions` 中按需声明能力。
@@ -9,7 +9,7 @@
 >
 > **API 2.1 是兼容性扩展：**管理器继续接受 `apiVersion: 2`，API 2.0 插件无需修改即可运行。
 > 2.1 新增服务器快照注入、宿主导入/导出桥接和对应权限，仅使用这些新能力的插件应把
-> `minManagerVersion` 设为 `1.3.2` 或更高。
+> `minManagerVersion` 设为 `1.3.3` 或更高。
 
 本文档描述 McServerManager 的**插件包（plugin package）**机制：如何打包、导入、启用，以及
 前端（桌面界面）、后端（CLI 能力）、支持库 / Web 面板三类扩展分别可以调用哪些接口。
@@ -223,7 +223,7 @@ my-plugin-1.0.0.zip
   "apiRevision": "2.1",
   "supportedMinApi": 2,
   "supportedMaxApi": 2,
-  "managerVersion": "1.3.2",
+  "managerVersion": "1.3.3",
   "apiVersionPolicy": {
     "type": "integer",
     "revision": "2.1",
@@ -491,7 +491,7 @@ Node.js 后端进程由管理器附加 Node Permission Model 参数：默认只�
   "dataDir": "C:/Users/me/AppData/Local/McServerManager/plugins/.data/com.example.perf-tuner",
   "permissions": ["server.start.patch"],
   "requestedAt": "2026-10-08T20:58:14",
-  "managerVersion": "1.3.2"
+  "managerVersion": "1.3.3"
 }
 ```
 
@@ -542,6 +542,7 @@ API 2.1 新增此兼容能力；API 2.0 插件不返回这些字段时行为完�
 | --- | --- | --- |
 | `registerServer` | `server.import` | 校验并登记一台导入服务器；可配合 `importStagingDir` 把插件私有目录中的暂存数据移动到 `serversDir/<id>` |
 | `exportFile` | `filesystem.export` | 把 `dataDir` 中生成的文件复制到 `source` / `target` 指定的用户保存位置 |
+| `exportFiles` | `filesystem.export` | 一次返回多个 `{ "source", "target" }` 导出操作；全部复制成功后才返回成功 |
 
 `registerServer` 只能登记 `serversDir/<id>`：id 限 64 位安全字符，记录仍需通过 `ServerRecord` 校验，
 端口和 id 的唯一性由 `ServerStore` 在锁内检查。`importStagingDir` 必须位于插件私有 `tmp/` 下；
@@ -557,8 +558,9 @@ API 2.1 新增此兼容能力；API 2.0 插件不返回这些字段时行为完�
 }
 ```
 
-`exportFile.source` 必须位于插件私有数据目录。管理器会创建目标父目录并覆盖同名目标文件；
-目标必须是绝对路径。插件仍应以自身数据目录作为持久化位置。
+`exportFile.source` / `exportFiles[].source` 必须位于插件私有数据目录。管理器会创建目标父目录并覆盖同名目标文件；
+目标必须是绝对路径。插件仍应以自身数据目录作为持久化位置。多服务器导出到同一用户目录时使用
+`exportFiles`，管理器会在 `data.exportedFiles` 中返回全部实际写入路径。
 
 ### 6.3 钩子清单
 
@@ -716,7 +718,7 @@ API 2 把 `permissions` 当作**声明即契约**：清单中声明的能力可�
 | 安装/升级 | 清单权限必须全部存在；授予集合必须来自清单；API 1 包不可执行 |
 | 前端 `mcsm.api` | 页面、设置、服务器读取按权限返回或拒绝；`mcsm.backend.invoke()` 只允许调用自己的后端和已授权命令 |
 | 后端进程 | 默认文件访问仅限插件目录与私有数据；服务器目录写入、子进程启动按权限追加 Node 参数 |
-| 宿主桥接 | `registerServer` / `exportFile` 分别检查 `server.import` / `filesystem.export`，并再次校验路径、记录和事务 |
+| 宿主桥接 | `registerServer` / `exportFile` / `exportFiles` 分别检查 `server.import` / `filesystem.export`，并再次校验路径、记录和事务 |
 | 生命周期钩子 | `server.*` 需要 `servers.read`；启动补丁和 Docker 参数分别检查专属权限 |
 | 权限变更 | 插件管理中保存后立即更新注册表；重新加载插件页面时使用新的授权集合 |
 
@@ -787,8 +789,8 @@ API 2 把 `permissions` 当作**声明即契约**：清单中声明的能力可�
   破坏性变更才提升整数主级别，并同步调整 `SUPPORTED_MIN_API`。
 * **1.3.0 是破坏性升级**：支持区间从 `1..1` 变为 `2..2`。API 1 插件不会执行，需迁移权限、
   显式写 `apiVersion: 2`，并确认后端只使用 Node.js。
-* **API 2.1（管理器 1.3.2）是兼容扩展**：新增脱敏服务器快照、`serversDir` 请求字段、
-  `registerServer` / `exportFile` 宿主桥，以及 `server.import` / `filesystem.export` 权限。
+* **API 2.1（管理器 1.3.3）是兼容扩展**：新增脱敏服务器快照、`serversDir` 请求字段、
+  `registerServer` / `exportFile` / `exportFiles` 宿主桥，以及 `server.import` / `filesystem.export` 权限。
   API 2.0 插件无需修改；不使用新能力的插件可继续把 `minManagerVersion` 设为 `1.3.0`。
 * 管理器新增能力时只增加字段、不删除旧字段；插件应当忽略不认识的键。
 * 本版（1.2.0）新增的交互能力：`table` 的 `selectable`/`key`/`rowIds`/`selected`、
@@ -807,7 +809,7 @@ mcsm-cli plugin api --pretty
   "apiRevision": "2.1",
   "supportedMinApi": 2,
   "supportedMaxApi": 2,
-  "managerVersion": "1.3.2",
+  "managerVersion": "1.3.3",
   "apiVersionPolicy": {
     "type": "integer",
     "revision": "2.1",

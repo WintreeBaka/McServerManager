@@ -3,7 +3,7 @@
   "name": "容器搬运工",
   "version": "2.0.0",
   "apiVersion": 2,
-  "minManagerVersion": "1.3.2",
+  "minManagerVersion": "1.3.3",
   "scope": "global",
   "description": "把选中服务器的 Docker 容器导出成一个 .tar 容器包，或把容器包导入成一台新的服务器（直接加入服务器列表），用于换机或备份迁移。",
   "author": "McServerManager",

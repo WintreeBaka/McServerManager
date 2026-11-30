@@ -1186,7 +1186,7 @@ QJsonObject PackageManager::apiManifest()
             {QStringLiteral("permission"), QStringLiteral("server.import")},
             {QStringLiteral("companion"), QStringLiteral("importStagingDir / cleanupDir")},
             {QStringLiteral("description"),
-             QStringLiteral("把暂存在插件私有目录中的服务器登记到列表；管理器校验 id、目录、端口和唯一性")},
+             QStringLiteral("把暂存在插件私有 tmp 目录中的服务器登记到列表；管理器校验 id、目录、端口和唯一性")},
         },
         QJsonObject {
             {QStringLiteral("field"), QStringLiteral("exportFile")},
@@ -1194,6 +1194,13 @@ QJsonObject PackageManager::apiManifest()
             {QStringLiteral("fields"), strArray({QStringLiteral("source"), QStringLiteral("target")})},
             {QStringLiteral("description"),
              QStringLiteral("把插件私有数据目录中的文件复制到用户选择的位置")},
+        },
+        QJsonObject {
+            {QStringLiteral("field"), QStringLiteral("exportFiles")},
+            {QStringLiteral("permission"), QStringLiteral("filesystem.export")},
+            {QStringLiteral("fields"), strArray({QStringLiteral("source"), QStringLiteral("target")})},
+            {QStringLiteral("description"),
+             QStringLiteral("批量把插件私有数据目录中的文件复制到用户选择的位置")},
         },
     });
 

@@ -775,9 +775,12 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         apiRevision: request.apiRevision || "",
         firstHasPassword: Object.prototype.hasOwnProperty.call(first, "rconPassword")
       };
-    } else if (request.method === "register") {
-      const id = "porter-smoke";
-      const staging = path.join(pluginData, "tmp", "register-fixture", "server");
+    } else if (request.method === "register" || request.method === "register-escape") {
+      const unsafe = request.method === "register-escape";
+      const id = unsafe ? "porter-unsafe" : "porter-smoke";
+      const staging = unsafe
+        ? path.join(pluginData, "exports", "register-escape", "server")
+        : path.join(pluginData, "tmp", "register-fixture", "server");
       fs.mkdirSync(staging, { recursive: true });
       fs.writeFileSync(path.join(staging, "server.properties"), "server-port=26011\n");
       data = { staged: true };
@@ -818,6 +821,21 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       fs.writeFileSync(source, "exported through host");
       data = { source };
       response = { exportFile: { source, target: params.target || "" } };
+    } else if (request.method === "export-many") {
+      const target = params.target || "";
+      const sources = ["first.txt", "second.txt"].map((name) => {
+        const source = path.join(pluginData, "exports", name);
+        fs.mkdirSync(path.dirname(source), { recursive: true });
+        fs.writeFileSync(source, "batch: " + name);
+        return source;
+      });
+      data = { sources };
+      response = {
+        exportFiles: sources.map((source) => ({
+          source,
+          target: path.join(target, path.basename(source))
+        }))
+      };
     }
     else
       data = { called: request.method };
@@ -990,6 +1008,15 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         $hostGrant = Invoke-Cli @(
             "plugin", "package", "permissions", "--name", "smoke.permission",
             "--grant", "filesystem.server.read,filesystem.server.write,process.spawn,servers.read,server.import,filesystem.export")
+        $escapeImport = Invoke-Cli @(
+            "plugin", "call", "--name", "smoke.permission", "--method", "register-escape") -AllowFailure
+        $unsafePorterDir = Join-Path $DataRoot "servers\porter-unsafe"
+        Write-Result "server.import rejects staging outside the plugin tmp directory" `
+            ((-not $escapeImport.ok) -and
+                $escapeImport.error.code -eq "PLUGIN_SERVER_IMPORT_INVALID" -and
+                -not (Test-Path $unsafePorterDir)) `
+            ($escapeImport.error.code + " " + $escapeImport.error.message)
+
         $register = Invoke-Cli @(
             "plugin", "call", "--name", "smoke.permission", "--method", "register") -AllowFailure
         $registered = $register.data.data.registeredServer
@@ -1035,6 +1062,23 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
                 (Test-Path $exportTarget) -and
                 (Get-Content -LiteralPath $exportTarget -Raw) -eq "exported through host") `
             ($hostExport.error.code + " " + $hostExport.error.message)
+
+        $exportDir = Join-Path $Assets "porter-many"
+        New-Item -ItemType Directory -Force -Path $exportDir | Out-Null
+        $exportManyParams = @{ target = $exportDir } | ConvertTo-Json -Compress
+        $exportManyArg = '"' + $exportManyParams.Replace('"', '\"') + '"'
+        $hostExportMany = Invoke-Cli @(
+            "plugin", "call", "--name", "smoke.permission", "--method", "export-many",
+            "--params", $exportManyArg) -AllowFailure
+        $exportedMany = @($hostExportMany.data.data.exportedFiles)
+        $firstExport = Join-Path $exportDir "first.txt"
+        $secondExport = Join-Path $exportDir "second.txt"
+        Write-Result "filesystem.export copies every requested batch target" `
+            ($hostExportMany.ok -and $exportedMany.Count -eq 2 -and
+                (Test-Path $firstExport) -and (Test-Path $secondExport) -and
+                (Get-Content -LiteralPath $firstExport -Raw) -eq "batch: first.txt" -and
+                (Get-Content -LiteralPath $secondExport -Raw) -eq "batch: second.txt") `
+            ($hostExportMany.error.code + " " + $hostExportMany.error.message)
 
         $porterConfirm = New-ConfirmChallenge "server.delete" "porter-smoke"
         $porterDelete = Invoke-Cli @(

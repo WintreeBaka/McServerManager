@@ -98,7 +98,7 @@ function makeBundle(paths, server) {
     const manifest = {
         format: "mcsm-container-porter/1",
         createdAt: new Date().toISOString(),
-        manager: "1.3.2",
+        manager: "1.3.3",
         plugin: { id: "com.mcsm.container-porter", version: "2.0.0" },
         source: { instanceId: "test-source", manager: "McServerManager" },
         image: { ref: "", packaged: false },
@@ -126,7 +126,7 @@ test("both manifests are API 2 version 2.0.0 with the required scopes", () => {
     assert.equal(cli.scope, "backend");
     for (const manifest of [full, cli]) {
         assert.equal(manifest.backend.runtime, "node");
-        assert.equal(manifest.minManagerVersion, "1.3.2");
+        assert.equal(manifest.minManagerVersion, "1.3.3");
         assert.ok(manifest.permissions.includes("server.import"));
         assert.ok(manifest.permissions.includes("filesystem.server.read"));
         assert.ok(manifest.permissions.includes("process.spawn"));
@@ -172,6 +172,29 @@ test("export rejects a server directory outside the managed servers root", async
     }
 });
 
+test("multi-server export returns every user-target copy action", async () => {
+    const paths = prepare();
+    try {
+        const survival = addServer(paths, "survival", "Survival", 25565);
+        const creative = addServer(paths, "creative", "Survival", 25575);
+        const target = path.join(paths.root, "selected-export-folder");
+        fs.mkdirSync(target, { recursive: true });
+        const result = await porter.handle(request(
+            paths, [survival, creative], "export~survival,creative~0~" +
+                encodeURIComponent(target)));
+        assert.equal(result.ok, true, JSON.stringify(result.error || {}));
+        assert.equal(result.data.count, 2);
+        assert.equal(result.exportFiles.length, 2);
+        for (const operation of result.exportFiles) {
+            assert.ok(fs.existsSync(operation.source));
+            assert.equal(path.dirname(operation.target), target);
+        }
+        assert.notEqual(result.exportFiles[0].target, result.exportFiles[1].target);
+    } finally {
+        cleanup();
+    }
+});
+
 test("import stages server data and returns a manager registration action", async () => {
     const paths = prepare();
     try {
@@ -186,7 +209,7 @@ test("import stages server data and returns a manager registration action", asyn
         assert.equal(result.registerServer.id, "survival");
         assert.equal(result.registerServer.dir, path.join(paths.serversDir, "survival"));
         assert.match(result.registerServer.rconPassword, /^[A-Za-z0-9]{20}$/);
-        assert.ok(result.importStagingDir.startsWith(paths.dataDir));
+        assert.ok(result.importStagingDir.startsWith(path.join(paths.dataDir, "tmp")));
         assert.ok(fs.existsSync(result.importStagingDir));
         assert.ok(!fs.existsSync(result.registerServer.dir));
         assert.ok(result.cleanupDir.startsWith(paths.dataDir));

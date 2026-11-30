@@ -279,7 +279,7 @@ Important constraints:
 - Starting with 1.3.0, packages must declare `apiVersion: 2`. API 1 packages remain visible
   for removal or upgrade but are never executed. Backends are Node.js-only and install with
   zero grants; pass explicit `--grant` values in tests instead of hiding missing boundaries
-  with `--grant-all`. Starting with manager 1.3.2 the additive compatibility revision is
+  with `--grant-all`. Starting with manager 1.3.3 the additive compatibility revision is
   API 2.1; the integer `apiVersion` remains `2`.
 - `permissions` is a declared contract. The UI cannot grant an undeclared capability, and new
   permissions default to unchecked during upgrades. A revoked capability must produce
