@@ -1165,6 +1165,27 @@ QJsonObject PackageManager::apiManifest()
         QStringLiteral("jvmArgs"), QStringLiteral("env"), QStringLiteral("dockerArgs"),
         QStringLiteral("note"), QStringLiteral("cancel"), QStringLiteral("reason"),
     }));
+    backendApi.insert(QStringLiteral("requestExtensions"), QJsonObject {
+        {QStringLiteral("servers"), QStringLiteral("授予 servers.read 时注入脱敏服务器快照")},
+        {QStringLiteral("serversDir"), QStringLiteral("授予 filesystem.server.read/write 时注入托管服务器根目录")},
+        {QStringLiteral("serversError"), QStringLiteral("服务器注册表无法读取时注入错误文本")},
+    });
+    backendApi.insert(QStringLiteral("hostActions"), QJsonArray {
+        QJsonObject {
+            {QStringLiteral("field"), QStringLiteral("registerServer")},
+            {QStringLiteral("permission"), QStringLiteral("server.import")},
+            {QStringLiteral("companion"), QStringLiteral("importStagingDir / cleanupDir")},
+            {QStringLiteral("description"),
+             QStringLiteral("把暂存在插件私有目录中的服务器登记到列表；管理器校验 id、目录、端口和唯一性")},
+        },
+        QJsonObject {
+            {QStringLiteral("field"), QStringLiteral("exportFile")},
+            {QStringLiteral("permission"), QStringLiteral("filesystem.export")},
+            {QStringLiteral("fields"), strArray({QStringLiteral("source"), QStringLiteral("target")})},
+            {QStringLiteral("description"),
+             QStringLiteral("把插件私有数据目录中的文件复制到用户选择的位置")},
+        },
+    });
 
     QJsonObject cli;
     cli.insert(QStringLiteral("install"), QStringLiteral("mcsm-cli plugin package install --zip <file>|--url <url> [--force]"));

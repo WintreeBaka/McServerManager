@@ -6,9 +6,11 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QTcpSocket>
 #include <QUrl>
 
@@ -18,6 +20,7 @@
 #include "core/ProcessRunner.h"
 #include "core/StringUtil.h"
 #include "plugin/PluginPermissions.h"
+#include "server/ServerStore.h"
 
 namespace mcsm {
 namespace {
@@ -42,6 +45,205 @@ bool servicePidMatches(qint64 pid, const QString &image, const QString &command 
 QStringList matchingHooks(const PluginManifest &manifest)
 {
     return manifest.hooks;
+}
+
+bool granted(const PluginManifest &manifest, const QString &permission)
+{
+    return PluginPermissions::isGranted(manifest.grantedPermissions, permission);
+}
+
+void rejectHostAction(PluginCallOutcome *outcome, const QString &code,
+                      const QString &message, const QString &detail = QString())
+{
+    outcome->ok = false;
+    outcome->code = code;
+    outcome->message = message;
+    outcome->detail = detail;
+}
+
+bool importServer(const PluginManifest &manifest, const QJsonValue &value,
+                  const QJsonValue &stagingValue, PluginCallOutcome *outcome)
+{
+    if (!granted(manifest, QStringLiteral("server.import"))) {
+        rejectHostAction(outcome, QStringLiteral("PERMISSION_DENIED"),
+                         QStringLiteral("插件 %1 没有服务器导入权限").arg(manifest.id),
+                         QStringLiteral("所需权限：server.import；请在插件管理页面授权"));
+        return false;
+    }
+
+    if (!value.isObject()) {
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_SERVER_IMPORT_INVALID"),
+                         QStringLiteral("插件返回的服务器记录格式无效"));
+        return false;
+    }
+
+    ServerRecord record = ServerRecord::fromJson(value.toObject());
+    const QString id = record.id.trimmed();
+    static const QRegularExpression safeId(
+        QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"));
+    if (!safeId.match(id).hasMatch()) {
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_SERVER_IMPORT_INVALID"),
+                         QStringLiteral("导入服务器 id 不合法"),
+                         QStringLiteral("id 只能包含字母、数字、点、下划线和连字符，最长 64 个字符"));
+        return false;
+    }
+    record.id = id;
+
+    const QString expectedDir = QDir::cleanPath(QDir::fromNativeSeparators(
+        QFileInfo(AppPaths::serverDir(record.id)).absoluteFilePath()));
+    const QString actualDir = QDir::cleanPath(QDir::fromNativeSeparators(
+        QFileInfo(record.dir).absoluteFilePath()));
+    if (record.dir.trimmed().isEmpty()
+        || actualDir.compare(expectedDir, Qt::CaseInsensitive) != 0) {
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_SERVER_IMPORT_INVALID"),
+                         QStringLiteral("导入服务器目录必须与服务器 id 对应"),
+                         expectedDir);
+        return false;
+    }
+    const QString staging = stagingValue.toString();
+    const bool hasStaging = !staging.trimmed().isEmpty();
+    if (!hasStaging && !QFileInfo(expectedDir).isDir()) {
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_SERVER_IMPORT_INVALID"),
+                         QStringLiteral("导入服务器目录不存在"), expectedDir);
+        return false;
+    }
+    if (hasStaging) {
+        const QFileInfo stagingInfo(staging);
+        if (!stagingInfo.isDir()
+            || !Archive::isInside(AppPaths::pluginDataDir(manifest.id), staging)) {
+            rejectHostAction(outcome, QStringLiteral("PLUGIN_SERVER_IMPORT_INVALID"),
+                             QStringLiteral("导入暂存目录必须位于插件私有数据目录"), staging);
+            return false;
+        }
+        if (QFileInfo::exists(expectedDir)) {
+            rejectHostAction(outcome, QStringLiteral("PLUGIN_SERVER_IMPORT_FAILED"),
+                             QStringLiteral("导入目标目录已存在"), expectedDir);
+            return false;
+        }
+    }
+
+    record.dir = expectedDir;
+    record.name = record.name.trimmed();
+    if (record.name.isEmpty() || record.name.size() > 128) {
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_SERVER_IMPORT_INVALID"),
+                         QStringLiteral("导入服务器名称不能为空或过长"));
+        return false;
+    }
+    if (record.rconPassword.size() < 12 || record.rconPassword.size() > 128) {
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_SERVER_IMPORT_INVALID"),
+                         QStringLiteral("导入服务器必须提供 12 到 128 个字符的新 RCON 密码"));
+        return false;
+    }
+    if (record.runtime != QLatin1String("docker")
+        && record.runtime != QLatin1String("host")) {
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_SERVER_IMPORT_INVALID"),
+                         QStringLiteral("导入服务器运行时必须是 docker 或 host"));
+        return false;
+    }
+
+    record.jdkHome.clear();
+    record.extraJavaOptions.clear();
+    record.status = QStringLiteral("stopped");
+    record.lastError.clear();
+    record.lastStartAt = QDateTime();
+    record.lastBackupAt = QDateTime();
+    QString validationError;
+    if (!record.isValid(&validationError)) {
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_SERVER_IMPORT_INVALID"),
+                         QStringLiteral("导入服务器记录未通过管理器校验"),
+                         validationError);
+        return false;
+    }
+
+    if (hasStaging
+        && (!QDir().mkpath(QFileInfo(expectedDir).absolutePath())
+            || !QDir().rename(staging, expectedDir))) {
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_SERVER_IMPORT_FAILED"),
+                         QStringLiteral("无法把导入暂存目录移动到服务器目录"), expectedDir);
+        return false;
+    }
+
+    ServerStore store;
+    QString error;
+    if (!store.add(record, &error)) {
+        if (hasStaging)
+            QDir(expectedDir).removeRecursively();
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_SERVER_IMPORT_FAILED"),
+                         QStringLiteral("导入服务器登记失败"), error);
+        return false;
+    }
+    outcome->data.insert(QStringLiteral("registeredServer"), record.toJson(true));
+    return true;
+}
+
+bool exportPluginFile(const PluginManifest &manifest, const QJsonValue &value,
+                      PluginCallOutcome *outcome)
+{
+    if (!granted(manifest, QStringLiteral("filesystem.export"))) {
+        rejectHostAction(outcome, QStringLiteral("PERMISSION_DENIED"),
+                         QStringLiteral("插件 %1 没有文件导出权限").arg(manifest.id),
+                         QStringLiteral("所需权限：filesystem.export；请在插件管理页面授权"));
+        return false;
+    }
+    const QJsonObject operation = value.toObject();
+    const QString source = operation.value(QStringLiteral("source")).toString();
+    const QString target = operation.value(QStringLiteral("target")).toString();
+    const QString dataDir = AppPaths::pluginDataDir(manifest.id);
+    const QFileInfo sourceInfo(source);
+    if (!sourceInfo.isFile() || !Archive::isInside(dataDir, source)) {
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_EXPORT_INVALID"),
+                         QStringLiteral("只能导出插件私有数据目录中的文件"), source);
+        return false;
+    }
+    if (target.trimmed().isEmpty() || !QFileInfo(target).isAbsolute()) {
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_EXPORT_INVALID"),
+                         QStringLiteral("导出目标必须是绝对路径"), target);
+        return false;
+    }
+
+    const QString cleanTarget = QDir::cleanPath(QFileInfo(target).absoluteFilePath());
+    const QString cleanSource = QDir::cleanPath(sourceInfo.absoluteFilePath());
+    if (cleanTarget.compare(cleanSource, Qt::CaseInsensitive) == 0) {
+        outcome->data.insert(QStringLiteral("exportedFile"), cleanTarget);
+        return true;
+    }
+    const QFileInfo targetInfo(cleanTarget);
+    if (!QDir().mkpath(targetInfo.absolutePath())) {
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_EXPORT_FAILED"),
+                         QStringLiteral("无法创建导出目录"), targetInfo.absolutePath());
+        return false;
+    }
+    if (targetInfo.exists() && !QFileInfo(cleanTarget).isFile()) {
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_EXPORT_FAILED"),
+                         QStringLiteral("导出目标已存在且不是文件"), cleanTarget);
+        return false;
+    }
+    if (targetInfo.exists() && !QFile::remove(cleanTarget)) {
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_EXPORT_FAILED"),
+                         QStringLiteral("无法覆盖已有导出文件"), cleanTarget);
+        return false;
+    }
+    if (!QFile::copy(sourceInfo.absoluteFilePath(), cleanTarget)) {
+        rejectHostAction(outcome, QStringLiteral("PLUGIN_EXPORT_FAILED"),
+                         QStringLiteral("复制导出文件失败"), cleanTarget);
+        return false;
+    }
+    outcome->data.insert(QStringLiteral("exportedFile"), cleanTarget);
+    return true;
+}
+
+void cleanupImportWork(const PluginManifest &manifest, const QString &path)
+{
+    if (path.trimmed().isEmpty())
+        return;
+    const QString tmpRoot = QDir(AppPaths::pluginDataDir(manifest.id)).filePath(QStringLiteral("tmp"));
+    const QString cleanPath = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+    const QString cleanRoot = QDir::cleanPath(QFileInfo(tmpRoot).absoluteFilePath());
+    if (!Archive::isInside(cleanRoot, cleanPath)
+        || cleanPath.compare(cleanRoot, Qt::CaseInsensitive) == 0) {
+        return;
+    }
+    QDir(cleanPath).removeRecursively();
 }
 
 bool hookMatches(const QStringList &declared, const QString &hook)
@@ -298,6 +500,19 @@ PluginCallOutcome PluginRuntime::call(const PluginManifest &manifest,
     request.insert(QStringLiteral("managerVersion"), QCoreApplication::applicationVersion());
     request.insert(QStringLiteral("permissions"),
                    QJsonArray::fromStringList(manifest.grantedPermissions));
+    if (granted(manifest, QStringLiteral("filesystem.server.read"))
+        || granted(manifest, QStringLiteral("filesystem.server.write"))) {
+        request.insert(QStringLiteral("serversDir"), AppPaths::serversDir());
+    }
+    if (granted(manifest, QStringLiteral("servers.read"))) {
+        ServerStore store;
+        QJsonArray servers;
+        for (const ServerRecord &record : store.all())
+            servers.append(record.toJson(true));
+        request.insert(QStringLiteral("servers"), servers);
+        if (!store.isHealthy())
+            request.insert(QStringLiteral("serversError"), store.lastError());
+    }
 
     const QByteArray payload = QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n";
     const int effectiveTimeout =
@@ -364,6 +579,18 @@ PluginCallOutcome PluginRuntime::call(const PluginManifest &manifest,
     outcome.patch = response.value(QStringLiteral("patch")).toObject();
     outcome.warnings = Json::toList(response.value(QStringLiteral("warnings")));
     outcome.log += Json::toList(response.value(QStringLiteral("log")));
+    if (outcome.ok && response.contains(QStringLiteral("registerServer"))) {
+        const bool registered = importServer(
+            manifest, response.value(QStringLiteral("registerServer")),
+            response.value(QStringLiteral("importStagingDir")), &outcome);
+        cleanupImportWork(manifest, response.value(QStringLiteral("cleanupDir")).toString());
+        if (!registered)
+            return outcome;
+    }
+    if (outcome.ok && response.contains(QStringLiteral("exportFile"))
+        && !exportPluginFile(manifest, response.value(QStringLiteral("exportFile")), &outcome)) {
+        return outcome;
+    }
     if (!outcome.ok) {
         const QJsonObject error = response.value(QStringLiteral("error")).toObject();
         outcome.code = Json::str(error, QStringLiteral("code"), QStringLiteral("PLUGIN_ERROR"));

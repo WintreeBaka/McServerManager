@@ -2,7 +2,8 @@
  * 容器搬运工 —— 后端部分（JSON-Line 协议）。
  *
  * 管理器每次调用都会拉起一个 node 进程，从 stdin 读一行 JSON 请求、往 stdout 写一行结果：
- *   { apiVersion, plugin, method, params, caller, pluginsDir, dataDir, requestedAt }
+ *   { apiVersion, plugin, method, params, caller, dataDir, permissions,
+ *     managerVersion, servers? , serversDir? }
  *
  * 支持的方法（参数直接编码在方法名里，避免命令行里的引号/空格被吃掉）：
  *   export~<服务器id[,id]>~<0|1|2>[~<encodeURIComponent(目标文件或目录)>]
@@ -22,7 +23,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
-const { execFileSync, spawnSync } = require("child_process");
+const { spawnSync } = require("child_process");
 const readline = require("readline");
 
 /** 从安装目录里的 plugin.json 读版本号，避免升级插件后后端还报旧版本。 */
@@ -57,8 +58,8 @@ function progress(line) {
     process.stdout.write(JSON.stringify({ type: "log", line: String(line) }) + "\n");
 }
 
-function ok(data) {
-    return { ok: true, data: data || {} };
+function ok(data, extra) {
+    return Object.assign({ ok: true, data: data || {} }, extra || {});
 }
 
 function fail(code, message, detail) {
@@ -104,10 +105,10 @@ function sourceIdentity(request) {
 
 const cleanedRoots = new Set();
 function cleanupStaleTemps(request) {
-    const root = dataRootOf(request);
-    if (!root || cleanedRoots.has(root)) return;
-    cleanedRoots.add(root);
-    const dir = path.join(root, "tmp");
+    const dataDir = pluginDataDir(request);
+    if (!dataDir || cleanedRoots.has(dataDir)) return;
+    cleanedRoots.add(dataDir);
+    const dir = path.join(dataDir, "tmp");
     let entries = [];
     try {
         entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -272,77 +273,32 @@ function cleanup(dir) {
     }
 }
 
-/// `<数据根>/plugins` -> `<数据根>`
-function dataRootOf(request) {
-    if (request && request.pluginsDir) return path.dirname(request.pluginsDir);
-    const dataDir = (request && request.dataDir) || process.env.MCSM_PLUGIN_DATA || "";
-    if (!dataDir) return "";
-    // <root>/plugins/.data/<plugin id>
-    return path.dirname(path.dirname(path.dirname(dataDir)));
+function pluginDataDir(request) {
+    return String((request && request.dataDir) || process.env.MCSM_PLUGIN_DATA || "");
 }
 
-function storeFile(root) {
-    return path.join(root, "servers.json");
+function exportsDirOf(request) {
+    const dataDir = pluginDataDir(request);
+    return dataDir ? path.join(dataDir, "exports") : "";
 }
 
-function readStore(root) {
-    if (!root) return { ok: false, error: "无法定位管理器数据目录" };
-    // 全新安装的管理器还没有 servers.json，这属于「空注册表」而不是损坏。
-    if (!fs.existsSync(storeFile(root))) {
-        return { ok: true, data: { version: 1, servers: [] } };
+function requestServers(request) {
+    if (request && request.serversError) {
+        return { ok: false, error: String(request.serversError) };
     }
+    if (!request || !Array.isArray(request.servers)) {
+        return { ok: false, error: "管理器没有提供服务器列表；请授权 servers.read" };
+    }
+    return { ok: true, servers: request.servers };
+}
+
+function serversRoot(request) {
+    const root = String(request && request.serversDir || "");
+    if (!root) return "";
     try {
-        const raw = fs.readFileSync(storeFile(root), "utf8");
-        const parsed = JSON.parse(raw);
-        const data = Array.isArray(parsed) ? { servers: parsed } : parsed;
-        if (!Array.isArray(data.servers)) data.servers = [];
-        return { ok: true, data: data };
+        return fs.realpathSync(root);
     } catch (error) {
-        return { ok: false, error: String(error.message || error) };
-    }
-}
-
-/// servers.json has one writer: the manager CLI. The plugin hands it a private
-/// temporary record so concurrent manager writes and imports serialize through
-/// ServerStore's transaction lock.
-function registerRecord(root, record, work) {
-    const backend = process.env.MCSM_BACKEND;
-    if (!backend) {
-        return { ok: false, error: "管理器没有提供受控后端路径（MCSM_BACKEND）" };
-    }
-    const file = path.join(work, "record-" + crypto.randomBytes(8).toString("hex") + ".json");
-    fs.writeFileSync(file, JSON.stringify(record), { encoding: "utf8", mode: 0o600 });
-    try {
-        let output = "";
-        try {
-            output = execFileSync(backend, ["--home", root, "server", "register", "--file", file], {
-                encoding: "utf8",
-                windowsHide: true,
-                timeout: 30000,
-                maxBuffer: 2 * 1024 * 1024
-            });
-        } catch (error) {
-            output = String((error && error.stdout) || "");
-            if (!output.trim()) {
-                return { ok: false, error: String((error && error.message) || error) };
-            }
-        }
-        const lines = output.trim().split(/\r?\n/).reverse();
-        for (const line of lines) {
-            try {
-                const parsed = JSON.parse(line);
-                if (parsed && Object.prototype.hasOwnProperty.call(parsed, "ok")) return parsed;
-            } catch (error) {
-                // keep looking for the final JSON envelope
-            }
-        }
-        return { ok: false, error: "mcsm-cli 没有返回 JSON 结果" };
-    } finally {
-        try {
-            fs.unlinkSync(file);
-        } catch (error) {
-            // work directory cleanup also handles this
-        }
+        return "";
     }
 }
 
@@ -495,21 +451,30 @@ function uniqueId(servers, wanted) {
 // ------------------------------------------------------------------ 导出 ---
 
 function exportContainer(request, serverId, mode, target, asFile) {
-    const root = dataRootOf(request);
-    if (!root) return fail("NO_DATA_ROOT", "无法定位管理器数据目录");
+    const dataDir = pluginDataDir(request);
+    if (!dataDir) return fail("NO_DATA_ROOT", "无法定位插件数据目录");
 
-    const store = readStore(root);
-    if (!store.ok) return fail("STORE_CORRUPT", "servers.json 无法读取", store.error);
-    const record = store.data.servers.find((server) => server && server.id === serverId);
+    const store = requestServers(request);
+    if (!store.ok) return fail("SERVERS_UNAVAILABLE", "无法读取服务器列表", store.error);
+    const record = store.servers.find((server) => server && server.id === serverId);
     if (!record) return fail("NOT_FOUND", "服务器 " + serverId + " 不存在");
 
-    const serverDir = record.dir || path.join(root, "servers", serverId);
-    if (!fs.existsSync(serverDir)) return fail("SERVER_DIR_MISSING", "服务器目录不存在", serverDir);
+    const serversDir = serversRoot(request);
+    if (!serversDir) return fail("NO_SERVERS_ROOT", "管理器没有提供服务器目录");
+    let serverDir = "";
+    try {
+        serverDir = fs.realpathSync(String(record.dir || ""));
+    } catch (error) {
+        return fail("SERVER_DIR_MISSING", "服务器目录不存在", String(record.dir || ""));
+    }
+    if (!isInside(serversDir, serverDir)) {
+        return fail("SERVER_DIR_UNSAFE", "服务器目录越出受管理目录", serverDir);
+    }
 
-    const exportsDir = path.join(root, "exports");
+    const exportsDir = exportsDirOf(request);
     fs.mkdirSync(exportsDir, { recursive: true });
-    fs.mkdirSync(path.join(root, "tmp"), { recursive: true });
-    const work = path.join(root, "tmp", "porter-" + stamp() + "-" + process.pid);
+    fs.mkdirSync(path.join(dataDir, "tmp"), { recursive: true });
+    const work = path.join(dataDir, "tmp", "porter-" + stamp() + "-" + process.pid);
     fs.mkdirSync(work, { recursive: true });
     const sourceId = sourceIdentity(request);
 
@@ -611,49 +576,50 @@ function exportContainer(request, serverId, mode, target, asFile) {
     fs.writeFileSync(path.join(work, "manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
 
     const bundleName = safeFileName(record.name || serverId) + "-" + stamp() + ".tar";
-    let bundle = path.join(exportsDir, bundleName);
+    const localBundle = path.join(exportsDir, bundleName);
+    let bundle = localBundle;
+    let exportTarget = "";
     if (target) {
         // One server -> the user picked a file to save; several servers -> the
         // user picked a folder and every bundle lands inside it.
         const dirTarget = !asFile || !/\.tar$/i.test(target);
-        bundle = dirTarget ? path.join(target, bundleName) : target;
-        try {
-            fs.mkdirSync(path.dirname(bundle), { recursive: true });
-        } catch (error) {
-            cleanup(work);
-            return fail("TARGET_INVALID", "无法创建导出目录", String(error.message || error));
-        }
+        exportTarget = dirTarget ? path.join(target, bundleName) : target;
     }
     const parts = ["manifest.json", "data.tar"];
     if (packagedImage) parts.push("image.tar");
     progress("生成容器包 " + bundleName + " …");
-    const bundleRun = run(TAR, ["-cf", bundle, "-C", work].concat(parts), { timeout: DOCKER_TIMEOUT });
+    const bundleRun = run(TAR, ["-cf", localBundle, "-C", work].concat(parts),
+        { timeout: DOCKER_TIMEOUT });
     if (!bundleRun.ok) {
         cleanup(work);
         return fail("BUNDLE_FAILED", "生成容器包失败", bundleRun.err || bundleRun.error);
     }
 
-    const size = fs.statSync(bundle).size;
+    const size = fs.statSync(localBundle).size;
     cleanup(work);
-    return ok({
-        file: bundle,
+    const data = {
+        file: exportTarget || localBundle,
         name: bundleName,
         sizeBytes: size,
         image: { ref: imageRef, packaged: packagedImage },
         server: { id: record.id, name: record.name }
-    });
+    };
+    if (!exportTarget) return ok(data);
+    return ok(data, { exportFile: { source: localBundle, target: exportTarget } });
 }
 
 // ------------------------------------------------------------------ 导入 ---
 
 function importContainer(request, file, flags) {
     const allow = flags || {};
-    const root = dataRootOf(request);
-    if (!root) return fail("NO_DATA_ROOT", "无法定位管理器数据目录");
+    const dataDir = pluginDataDir(request);
+    if (!dataDir) return fail("NO_DATA_ROOT", "无法定位插件数据目录");
+    const serversDir = serversRoot(request);
+    if (!serversDir) return fail("NO_SERVERS_ROOT", "管理器没有提供服务器目录");
     if (!file || !fs.existsSync(file)) return fail("FILE_NOT_FOUND", "找不到容器包", String(file || ""));
 
-    fs.mkdirSync(path.join(root, "tmp"), { recursive: true });
-    const work = path.join(root, "tmp", "porter-import-" + stamp() + "-" + process.pid);
+    fs.mkdirSync(path.join(dataDir, "tmp"), { recursive: true });
+    const work = path.join(dataDir, "tmp", "porter-import-" + stamp() + "-" + process.pid);
     fs.mkdirSync(work, { recursive: true });
 
     const outerAudit = auditTar(file, "容器包", MAX_BUNDLE_BYTES);
@@ -716,13 +682,13 @@ function importContainer(request, file, flags) {
             "该包声明使用本机 JDK 运行，导入前需要管理员显式确认。", "host");
     }
 
-    const store = readStore(root);
+    const store = requestServers(request);
     if (!store.ok) {
         cleanup(work);
-        return fail("STORE_CORRUPT", "servers.json 无法读取", store.error);
+        return fail("SERVERS_UNAVAILABLE", "无法读取服务器列表", store.error);
     }
 
-    const servers = store.data.servers;
+    const servers = store.servers;
     const name = uniqueName(servers, String(base.name || "导入的服务器"));
     const id = uniqueId(servers, slugify(base.id || name));
     const ports = allocatePorts(servers, base.port, base.rconPort);
@@ -731,14 +697,15 @@ function importContainer(request, file, flags) {
         return fail("NO_FREE_PORT", "找不到可用的服务器端口");
     }
 
-    const targetDir = path.join(root, "servers", id);
+    const targetDir = path.join(serversDir, id);
     if (fs.existsSync(targetDir)) {
         cleanup(work);
         return fail("TARGET_EXISTS", "目标目录已存在", targetDir);
     }
-    fs.mkdirSync(targetDir, { recursive: true });
+    const stagingDir = path.join(work, "server");
+    fs.mkdirSync(stagingDir, { recursive: true });
 
-    progress("解压服务器数据到 " + targetDir + " …");
+    progress("解压服务器数据到暂存目录 …");
     const dataTar = path.join(work, "data.tar");
     if (!fs.existsSync(dataTar)) {
         cleanup(work);
@@ -749,16 +716,14 @@ function importContainer(request, file, flags) {
         cleanup(work);
         return dataAudit;
     }
-    const extracted = run(TAR, ["-xf", dataTar, "-C", targetDir], { timeout: DOCKER_TIMEOUT });
+    const extracted = run(TAR, ["-xf", dataTar, "-C", stagingDir], { timeout: DOCKER_TIMEOUT });
     if (!extracted.ok) {
-        cleanup(targetDir);
         cleanup(work);
         return fail("EXTRACT_FAILED", "解压服务器数据失败", extracted.err || extracted.error);
     }
     try {
-        assertRealPathsInside(targetDir);
+        assertRealPathsInside(stagingDir);
     } catch (error) {
-        cleanup(targetDir);
         cleanup(work);
         return fail("BUNDLE_UNSAFE", "服务器数据解压结果越界", String(error.message || error));
     }
@@ -766,7 +731,7 @@ function importContainer(request, file, flags) {
     const importedPassword = crypto.randomBytes(18).toString("base64")
         .replace(/[^A-Za-z0-9]/g, "").slice(0, 20);
     // 导出包不携带原 RCON 密码；导入时始终生成新密码并写回配置。
-    const propertiesFile = path.join(targetDir, "server.properties");
+    const propertiesFile = path.join(stagingDir, "server.properties");
     let content = fs.existsSync(propertiesFile) ? fs.readFileSync(propertiesFile, "utf8") : "";
     content = setProperty(content, "server-port", String(ports.port));
     content = setProperty(content, "rcon.port", String(ports.rconPort));
@@ -778,23 +743,12 @@ function importContainer(request, file, flags) {
     record.dir = targetDir;
     record.status = "stopped";
     record.createdAt = nowIso();
-    if (record.runtime === "host") {
-        record.jdkHome = path.join(targetDir, "jdk");
-    } else {
+    if (record.runtime !== "host") {
         record.runtime = "docker";
         if (imageRef) record.image = imageRef;
     }
 
-    const registered = registerRecord(root, record, work);
-    if (!registered.ok) {
-        cleanup(targetDir);
-        cleanup(work);
-        const info = (registered.error && registered.error.message) || registered.error;
-        return fail("STORE_WRITE_FAILED", "通过管理器注册服务器失败", String(info || "未知错误"));
-    }
-
-    cleanup(work);
-    return ok({
+    const data = {
         id: id,
         name: name,
         port: ports.port,
@@ -803,6 +757,11 @@ function importContainer(request, file, flags) {
         dir: targetDir,
         imagePackaged: packagedImage,
         message: "已加入服务器列表"
+    };
+    return ok(data, {
+        registerServer: record,
+        importStagingDir: stagingDir,
+        cleanupDir: work
     });
 }
 
@@ -835,9 +794,8 @@ async function readTarManifest(file) {
 }
 
 async function scanBundles(request) {
-    const root = dataRootOf(request);
-    if (!root) return fail("NO_DATA_ROOT", "无法定位管理器数据目录");
-    const dir = path.join(root, "exports");
+    const dir = exportsDirOf(request);
+    if (!dir) return fail("NO_DATA_ROOT", "无法定位插件数据目录");
     await fs.promises.mkdir(dir, { recursive: true });
 
     let names = [];
@@ -878,9 +836,8 @@ async function scanBundles(request) {
 }
 
 function openFolder(request) {
-    const root = dataRootOf(request);
-    if (!root) return fail("NO_DATA_ROOT", "无法定位管理器数据目录");
-    const dir = path.join(root, "exports");
+    const dir = exportsDirOf(request);
+    if (!dir) return fail("NO_DATA_ROOT", "无法定位插件数据目录");
     fs.mkdirSync(dir, { recursive: true });
     if (process.platform === "win32") {
         spawnSync("explorer.exe", [dir], { windowsHide: true, timeout: 15000 });
@@ -904,7 +861,9 @@ function handle(request) {
             id: PLUGIN_ID,
             version: PLUGIN_VERSION,
             capabilities: ["export", "import", "scan", "open-folder"],
-            dataRoot: dataRootOf(request)
+            dataDir: pluginDataDir(request),
+            exportsDir: exportsDirOf(request),
+            serversDir: String((request && request.serversDir) || "")
         });
     }
     if (method === "plugin.install" || method === "plugin.enable") {
@@ -954,23 +913,27 @@ function handle(request) {
     return fail("METHOD_NOT_FOUND", "未实现的方法：" + method);
 }
 
-const rl = readline.createInterface({ input: process.stdin });
-rl.on("line", async (line) => {
-    if (Buffer.byteLength(line, "utf8") > 4 * 1024 * 1024) {
-        return reply(fail("REQUEST_TOO_LARGE", "请求超过 4 MiB 上限"));
-    }
-    let request = {};
-    try {
-        request = JSON.parse(line);
-    } catch (error) {
-        return reply(fail("BAD_JSON", "请求不是合法 JSON", String(error.message || error)));
-    }
-    let result;
-    try {
-        result = await handle(request);
-    } catch (error) {
-        console.error(error && error.stack ? error.stack : error);
-        result = fail("INTERNAL_ERROR", "插件内部错误", "详见管理器日志");
-    }
-    reply(result);
-});
+if (require.main === module) {
+    const rl = readline.createInterface({ input: process.stdin });
+    rl.on("line", async (line) => {
+        if (Buffer.byteLength(line, "utf8") > 4 * 1024 * 1024) {
+            return reply(fail("REQUEST_TOO_LARGE", "请求超过 4 MiB 上限"));
+        }
+        let request = {};
+        try {
+            request = JSON.parse(line);
+        } catch (error) {
+            return reply(fail("BAD_JSON", "请求不是合法 JSON", String(error.message || error)));
+        }
+        let result;
+        try {
+            result = await handle(request);
+        } catch (error) {
+            console.error(error && error.stack ? error.stack : error);
+            result = fail("INTERNAL_ERROR", "插件内部错误", "详见管理器日志");
+        }
+        reply(result);
+    });
+}
+
+module.exports = { handle };

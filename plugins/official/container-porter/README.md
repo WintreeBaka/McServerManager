@@ -5,8 +5,11 @@
 
 这是 **管理器插件包**（Plugin SDK），不是 Minecraft 服务端插件。
 
-> **1.3.0 兼容提示：**此 1.1.0 包仍声明 API 1，1.3.0 会保留安装记录但阻止执行。该插件需要
-> 后续迁移到 API 2、改为 Node 权限边界下可用的受控能力流程后再使用。
+## API 2 迁移说明
+
+2.0.0 已迁移到插件 API 2：导出使用管理器注入的服务器快照，导入先把数据解压到插件私有暂存目录，
+再通过 `server.import` 宿主桥由管理器事务化登记。插件不再直接读写 `servers.json`，也不需要
+`MCSM_BACKEND`。
 
 ## 两个版本，选一个装
 
@@ -15,7 +18,7 @@
 | 完整版（本目录） | `com.mcsm.container-porter` | `global`（前端 + 后端） | 桌面管理器，左侧导航多出「导入与导出」页面 |
 | [CLI 版](../container-porter-cli/) | `com.mcsm.container-porter.cli` | `backend`（只有后端） | 只装了 `mcsm-cli` 的机器、服务器主机、脚本 / CI |
 
-两版当前都是 **1.1.0**，要求管理器 **1.2.3 或更高**。
+两版当前都是 **2.0.0**，要求管理器 **1.3.2 或更高**（API 2）。
 
 两个包的**后端是同一份代码**，导出的 `.tar` 容器包格式一致、可以互相导入；差别只是 CLI 版没有
 `frontend/` 目录，也没有「导入与导出」页面，所有操作通过 `mcsm-cli plugin call` 完成。
@@ -50,8 +53,9 @@ data.tar         服务器目录（world / plugins / 配置 / start.sh …）
 image.tar        可选，docker save 出来的镜像（只有「含容器镜像 / 完整导出」才有）
 ```
 
-导出目录默认在 **`<数据目录>/exports/`**（Windows 默认
-`%LOCALAPPDATA%\McServerManager\exports`，页面里会显示完整路径），
+导出目录默认在插件私有数据目录的 **`exports/`**（Windows 默认
+`%LOCALAPPDATA%\McServerManager\plugins\.data\com.mcsm.container-porter\exports`，
+页面里会显示完整路径），
 用「打开导出目录」可以直接跳过去；也可以用对话框选到别的位置。
 
 导入时：
@@ -99,6 +103,8 @@ mcsm-cli plugin call --name com.mcsm.container-porter --method "import~D%3A%5Cda
   世界数据来自服务器目录（`data.tar`），两者会一起打包。
 * 不含 `backups/` 与 `logs/`，除非用「完整导出」。
 * 导出的 manifest 带本机插件实例标识。只接受同实例导出的包自动导入镜像；其他来源必须确认。
-* 导入会直接读写 `<数据目录>/servers.json`；如果此时正好有别的操作在写注册表，
-  极小概率会被覆盖，建议导入时不要在管理器里同时启停服务器。
+* 导入先解压到插件私有暂存目录，再由管理器在注册表事务锁内登记；不会直接改写 `servers.json`。
+* 首次安装默认不授予权限。导出/导入需要 `servers.read`、`filesystem.server.read`、
+  `process.spawn`；导入登记需要 `server.import`；另存到用户选择的位置需要
+  `filesystem.export`。请在插件管理页面确认这些高风险权限。
 * 端口只检查管理器已知的服务器，不检查宿主机其它程序占用的端口。

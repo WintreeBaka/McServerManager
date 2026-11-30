@@ -747,6 +747,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     const home = pluginData ? path.resolve(pluginData, "../../..") : "";
     const serverDir = home ? path.join(home, "servers") : "";
     let data = {};
+    let response = null;
     if (request.method === "read")
       data = { text: fs.readFileSync(params.path || path.join(serverDir, "permission-probe.txt"), "utf8") };
     else if (request.method === "write") {
@@ -762,9 +763,60 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         home: process.env.MCSM_HOME || "",
         granted: process.env.MCSM_GRANTED_PERMISSIONS || ""
       };
+    else if (request.method === "snapshot") {
+      const first = (request.servers || [])[0] || {};
+      data = {
+        count: (request.servers || []).length,
+        serversDir: request.serversDir || "",
+        firstHasPassword: Object.prototype.hasOwnProperty.call(first, "rconPassword")
+      };
+    } else if (request.method === "register") {
+      const id = "porter-smoke";
+      const staging = path.join(pluginData, "tmp", "register-fixture", "server");
+      fs.mkdirSync(staging, { recursive: true });
+      fs.writeFileSync(path.join(staging, "server.properties"), "server-port=26011\n");
+      data = { staged: true };
+      response = {
+        registerServer: {
+          id,
+          name: "Porter Smoke",
+          type: "paper",
+          mcVersion: "1.21.4",
+          build: "fixture",
+          jarName: "server.jar",
+          image: "eclipse-temurin:21-jre",
+          runtime: "docker",
+          memory: "2G",
+          memoryLimit: "3G",
+          port: 26011,
+          rconPort: 26012,
+          rconPassword: "porterSmokePassword01",
+          motd: "fixture",
+          levelName: "world",
+          dir: path.join(request.serversDir || "", id),
+          eulaAccepted: true,
+          autoRestart: false,
+          autoStart: false,
+          manualInstall: false,
+          status: "running",
+          lastError: "must be cleared",
+          lastStartAt: new Date().toISOString(),
+          jdkHome: "C:\\unsafe\\jdk",
+          extraJavaOptions: "-Dunsafe=true"
+        },
+        importStagingDir: staging,
+        cleanupDir: path.dirname(staging)
+      };
+    } else if (request.method === "export") {
+      const source = path.join(pluginData, "exports", "host-export.txt");
+      fs.mkdirSync(path.dirname(source), { recursive: true });
+      fs.writeFileSync(source, "exported through host");
+      data = { source };
+      response = { exportFile: { source, target: params.target || "" } };
+    }
     else
       data = { called: request.method };
-    process.stdout.write(JSON.stringify({ ok: true, data }) + "\n");
+    process.stdout.write(JSON.stringify(Object.assign({ ok: true, data }, response || {})) + "\n");
   } catch (error) {
     process.stdout.write(JSON.stringify({
       ok: false,
@@ -784,7 +836,9 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
                 "filesystem.server.write",
                 "process.spawn",
                 "servers.read",
-                "config.write"
+                "config.write",
+                "server.import",
+                "filesystem.export"
             )
             backend = @{ entry = "backend/index.js"; runtime = "node"; timeoutMs = 10000 }
             hooks = @("server.beforeStart")
@@ -826,6 +880,23 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         Write-Result "undeclared permission is rejected" `
             ((-not $undeclaredGrant.ok) -and $undeclaredGrant.error.code -eq "INVALID_PERMISSIONS") `
             ($undeclaredGrant.error.code + " " + $undeclaredGrant.error.detail)
+
+        $deniedHostImport = Invoke-Cli @(
+            "plugin", "call", "--name", "smoke.permission", "--method", "register") -AllowFailure
+        Write-Result "server import host action requires server.import" `
+            ((-not $deniedHostImport.ok) -and $deniedHostImport.error.code -eq "PERMISSION_DENIED") `
+            ($deniedHostImport.error.code + " " + $deniedHostImport.error.message)
+
+        $deniedExportTarget = Join-Path $Assets "denied-host-export.txt"
+        $deniedExportParams = @{ target = $deniedExportTarget } | ConvertTo-Json -Compress
+        $deniedExportArg = '"' + $deniedExportParams.Replace('"', '\"') + '"'
+        $deniedHostExport = Invoke-Cli @(
+            "plugin", "call", "--name", "smoke.permission", "--method", "export",
+            "--params", $deniedExportArg) -AllowFailure
+        Write-Result "file export host action requires filesystem.export" `
+            ((-not $deniedHostExport.ok) -and $deniedHostExport.error.code -eq "PERMISSION_DENIED" -and
+                -not (Test-Path $deniedExportTarget)) `
+            ($deniedHostExport.error.code + " " + $deniedHostExport.error.message)
 
         $deniedRead = Invoke-Cli @(
             "plugin", "call", "--name", "smoke.permission", "--method", "read") -AllowFailure
@@ -897,6 +968,76 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
                 $environment.data.data.home -eq "") `
             ("backend=" + $environment.data.data.backend + " home=" + $environment.data.data.home)
 
+        $snapshot = Invoke-Cli @(
+            "plugin", "call", "--name", "smoke.permission", "--method", "snapshot") -AllowFailure
+        $snapshotServersDir = if ($snapshot.data.data.serversDir) {
+            $snapshot.data.data.serversDir.Replace("/", "\")
+        } else {
+            ""
+        }
+        Write-Result "servers.read injects a redacted server snapshot" `
+            ($snapshot.ok -and $snapshot.data.data.count -ge 1 -and
+                $snapshotServersDir -eq (Join-Path $DataRoot "servers") -and
+                -not $snapshot.data.data.firstHasPassword) `
+            ($snapshot.error.code + " " + $snapshot.error.message)
+
+        $hostGrant = Invoke-Cli @(
+            "plugin", "package", "permissions", "--name", "smoke.permission",
+            "--grant", "filesystem.server.read,filesystem.server.write,process.spawn,servers.read,server.import,filesystem.export")
+        $register = Invoke-Cli @(
+            "plugin", "call", "--name", "smoke.permission", "--method", "register") -AllowFailure
+        $registered = $register.data.data.registeredServer
+        $porterServerDir = Join-Path $DataRoot "servers\porter-smoke"
+        $registeredServerDir = if ($registered.dir) {
+            [System.IO.Path]::GetFullPath($registered.dir).TrimEnd("\")
+        } else {
+            ""
+        }
+        $porterServers = Invoke-Cli @("server", "list")
+        Write-Result "server.import registers a validated managed server" `
+            ($hostGrant.ok -and $register.ok -and $registered.id -eq "porter-smoke" -and
+                $registeredServerDir -eq $porterServerDir.TrimEnd("\") -and
+                $registered.status -eq "stopped" -and $registered.jdkHome -eq "" -and
+                $registered.extraJavaOptions -eq "" -and $registered.lastError -eq "" -and
+                -not ($registered.PSObject.Properties.Name -contains "rconPassword") -and
+                (Test-Path (Join-Path $porterServerDir "server.properties")) -and
+                @($porterServers.data.servers | Where-Object id -eq "porter-smoke").Count -eq 1) `
+            ($register.error.code + " " + $register.error.message + " " + $register.error.detail)
+
+        $duplicateRegister = Invoke-Cli @(
+            "plugin", "call", "--name", "smoke.permission", "--method", "register") -AllowFailure
+        $porterAfterDuplicate = Invoke-Cli @("server", "list")
+        Write-Result "duplicate host import is rejected without an extra record" `
+            ((-not $duplicateRegister.ok) -and
+                $duplicateRegister.error.code -eq "PLUGIN_SERVER_IMPORT_FAILED" -and
+                @($porterAfterDuplicate.data.servers | Where-Object id -eq "porter-smoke").Count -eq 1) `
+            ($duplicateRegister.error.code + " " + $duplicateRegister.error.message)
+
+        $exportTarget = Join-Path $Assets "porter-host-export.txt"
+        $exportParams = @{ target = $exportTarget } | ConvertTo-Json -Compress
+        $exportArg = '"' + $exportParams.Replace('"', '\"') + '"'
+        $hostExport = Invoke-Cli @(
+            "plugin", "call", "--name", "smoke.permission", "--method", "export",
+            "--params", $exportArg) -AllowFailure
+        $exportedPath = if ($hostExport.data.data.exportedFile) {
+            [System.IO.Path]::GetFullPath($hostExport.data.data.exportedFile).TrimEnd("\")
+        } else {
+            ""
+        }
+        Write-Result "filesystem.export copies plugin data to the requested target" `
+            ($hostExport.ok -and $exportedPath -eq $exportTarget.TrimEnd("\") -and
+                (Test-Path $exportTarget) -and
+                (Get-Content -LiteralPath $exportTarget -Raw) -eq "exported through host") `
+            ($hostExport.error.code + " " + $hostExport.error.message)
+
+        $porterConfirm = New-ConfirmChallenge "server.delete" "porter-smoke"
+        $porterDelete = Invoke-Cli @(
+            "server", "delete", "--id", "porter-smoke", "--purge", "true",
+            "--confirm-token", $porterConfirm.token, "--confirm-code", $porterConfirm.code)
+        Write-Result "host-registered server can be deleted normally" `
+            ($porterDelete.ok -and -not (Test-Path $porterServerDir)) `
+            $porterDelete.error.message
+
         $upgradeManifest = @{
             id = "smoke.permission"
             name = "Snow permission boundary"
@@ -908,7 +1049,9 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
                 "filesystem.server.write",
                 "process.spawn",
                 "servers.read",
-                "config.write"
+                "config.write",
+                "server.import",
+                "filesystem.export"
             )
             backend = @{ entry = "backend/index.js"; runtime = "node"; timeoutMs = 10000 }
             hooks = @("server.beforeStart")

@@ -1,7 +1,7 @@
 # 容器搬运工（CLI 版）
 
-> **1.3.0 兼容提示：**此 1.1.0 包仍声明 API 1，1.3.0 会保留安装记录但阻止执行。需要等
-> container-porter 迁移到 API 2 后再使用。
+2.0.0 已迁移到插件 API 2。导入先解压到插件私有暂存目录，再通过 `server.import` 宿主桥由管理器
+事务化登记；不再直接写 `servers.json`，也不会收到 `MCSM_BACKEND`。
 
 和 [完整版](../container-porter/) 功能相同：把 Minecraft 服务器连同它的 Docker 容器导出成一个 `.tar`
 容器包，换一台机器再导入回来。区别只有一点 —— **这个版本没有界面**。
@@ -21,7 +21,7 @@
 
 ```powershell
 # 只装了命令行版的机器（发行包 McServerManager-<版本>-win64-cli.zip 里只有 mcsm-cli.exe）
-mcsm-cli plugin package install --zip dist\plugins\com.mcsm.container-porter.cli-1.1.0.zip
+mcsm-cli plugin package install --zip dist\plugins\com.mcsm.container-porter.cli-2.0.0.zip
 mcsm-cli plugin package info --name com.mcsm.container-porter.cli
 ```
 
@@ -54,7 +54,7 @@ mcsm-cli plugin call --name com.mcsm.container-porter.cli --method open-folder
 容器包默认不包含原 RCON 密码，导入时会生成新密码。容器包仍可能包含世界、日志和插件，
 属于敏感资产。路径中的 `~` 需要编码为 `%7E`。
 
-导入会直接写 `<数据目录>/servers.json`，所以下一次 `mcsm-cli server list` 就能看到新服务器；
+导入通过管理器宿主桥登记，所以下一次 `mcsm-cli server list` 就能看到新服务器；
 如果桌面管理器正好开着，它会在约 5 秒内自动刷新出来。
 
 ## 容器包里有什么
@@ -73,5 +73,7 @@ image.tar        可选，docker save 出来的镜像（只有 1 / 2 模式才�
 * 需要 `docker` 在 PATH 里（只有 1 模式导出与启动服务器时才真正需要守护进程）。
 * 不含 `backups/` 与 `logs/`，除非用模式 2。
 * 端口只检查管理器已知的服务器，不检查宿主机其它程序占用的端口。
+* 首次安装默认不授予权限。需要授权 `servers.read`、`filesystem.server.read`、
+  `process.spawn`、`server.import`；使用 `filesystem.export` 才能把包另存到用户选择的任意位置。
 * 命令行版没有界面，装完整版会多出一个永远用不到的前端页面 —— 两种包 id 不同、可以共存，
   但同一台机器按需只装一个就够了。

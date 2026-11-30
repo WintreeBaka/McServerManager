@@ -480,9 +480,14 @@ Node.js 后端进程由管理器附加 Node Permission Model 参数：默认只�
   "pluginsDir": "C:/Users/me/AppData/Local/McServerManager/plugins",
   "dataDir": "C:/Users/me/AppData/Local/McServerManager/plugins/.data/com.example.perf-tuner",
   "permissions": ["server.start.patch"],
-  "requestedAt": "2026-10-08T20:58:14"
+  "requestedAt": "2026-10-08T20:58:14",
+  "managerVersion": "1.3.2"
 }
 ```
+
+授予 `servers.read` 时，请求还会带上脱敏后的 `servers` 数组（不会包含 RCON 密码）；授予
+`filesystem.server.read` 或 `filesystem.server.write` 时还会带上 `serversDir`。注册表损坏时，
+请求带 `serversError` 而不是伪造空列表。
 
 **成功响应**：
 
@@ -516,6 +521,33 @@ Node.js 后端进程由管理器附加 Node Permission Model 参数：默认只�
 * 超时（`backend.timeoutMs`，默认 30 秒）会得到 `PLUGIN_TIMEOUT`，进程被终止。
 * 缺少所需权限时得到 `PERMISSION_DENIED`；API 版本不兼容时得到 `PLUGIN_API_UNSUPPORTED`。
   两种错误都会进入插件日志，并在桌面界面出现通知。
+
+#### 宿主桥接动作
+
+只有需要跨出 Node 权限边界、且必须由管理器事务化的操作才使用宿主桥接。管理器先检查响应
+仍然是 `ok: true`，再按权限执行；宿主动作失败时整个调用改为失败。
+
+| 响应字段 | 所需权限 | 作用 |
+| --- | --- | --- |
+| `registerServer` | `server.import` | 校验并登记一台导入服务器；可配合 `importStagingDir` 把插件私有目录中的暂存数据移动到 `serversDir/<id>` |
+| `exportFile` | `filesystem.export` | 把 `dataDir` 中生成的文件复制到 `source` / `target` 指定的用户保存位置 |
+
+`registerServer` 只能登记 `serversDir/<id>`：id 限 64 位安全字符，记录仍需通过 `ServerRecord` 校验，
+端口和 id 的唯一性由 `ServerStore` 在锁内检查。`importStagingDir` 必须位于插件私有 `tmp/` 下；
+登记失败时管理器会删除刚移入的目标目录，`cleanupDir` 则用于清理导入临时文件。
+
+```json
+{
+  "ok": true,
+  "data": { "id": "survival" },
+  "registerServer": { "id": "survival", "name": "生存服", "dir": "C:/.../servers/survival", "port": 25565 },
+  "importStagingDir": "C:/.../plugins/.data/example/tmp/import-123/server",
+  "cleanupDir": "C:/.../plugins/.data/example/tmp/import-123"
+}
+```
+
+`exportFile.source` 必须位于插件私有数据目录。管理器会创建目标父目录并覆盖同名目标文件；
+目标必须是绝对路径。插件仍应以自身数据目录作为持久化位置。
 
 ### 6.3 钩子清单
 
@@ -650,11 +682,13 @@ API 2 把 `permissions` 当作**声明即契约**：清单中声明的能力可�
 | `servers.control` | high | 启动、停止、重启、强制结束服务器 |
 | `console.send` | high | 通过 RCON 向服务器控制台发命令 |
 | `server.delete` | critical | 永久删除服务器记录和目录 |
+| `server.import` | critical | 把导入的服务器目录登记到服务器列表 |
 | `config.write` | high | 应用或回滚服务器配置 |
 | `backup.manage` | high | 创建、恢复、删除、安排备份 |
 | `server.start.patch` | high | 生命周期钩子修改 JVM 参数或容器环境 |
 | `filesystem.server.read` | high | 读取 managed servers 目录 |
 | `filesystem.server.write` | critical | 写入 managed servers 目录 |
+| `filesystem.export` | critical | 把插件私有文件复制到用户选择的保存位置 |
 | `process.spawn` | critical | 从后端启动其它进程 |
 | `network.outbound` | high | 访问外部网络；当前版本只作声明提示，见下方限制 |
 | `docker.args` | critical | 给 Docker 启动命令追加经过管理器检查的参数 |
@@ -671,6 +705,7 @@ API 2 把 `permissions` 当作**声明即契约**：清单中声明的能力可�
 | 安装/升级 | 清单权限必须全部存在；授予集合必须来自清单；API 1 包不可执行 |
 | 前端 `mcsm.api` | 页面、设置、服务器读取按权限返回或拒绝；`mcsm.backend.invoke()` 只允许调用自己的后端和已授权命令 |
 | 后端进程 | 默认文件访问仅限插件目录与私有数据；服务器目录写入、子进程启动按权限追加 Node 参数 |
+| 宿主桥接 | `registerServer` / `exportFile` 分别检查 `server.import` / `filesystem.export`，并再次校验路径、记录和事务 |
 | 生命周期钩子 | `server.*` 需要 `servers.read`；启动补丁和 Docker 参数分别检查专属权限 |
 | 权限变更 | 插件管理中保存后立即更新注册表；重新加载插件页面时使用新的授权集合 |
 
