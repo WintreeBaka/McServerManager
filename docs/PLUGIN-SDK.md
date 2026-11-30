@@ -545,7 +545,8 @@ API 2.1 新增此兼容能力；API 2.0 插件不返回这些字段时行为完�
 | `exportFiles` | `filesystem.export` | 一次返回多个 `{ "source", "target" }` 导出操作；全部复制成功后才返回成功 |
 
 `registerServer` 只能登记 `serversDir/<id>`：id 限 64 位安全字符，记录仍需通过 `ServerRecord` 校验，
-端口和 id 的唯一性由 `ServerStore` 在锁内检查。`importStagingDir` 必须位于插件私有 `tmp/` 下；
+端口和 id 的唯一性由 `ServerStore` 在锁内检查。`importStagingDir` 必须是插件私有 `tmp/` 下的子目录，
+不能是 `tmp/` 本身；
 登记失败时管理器会删除刚移入的目标目录，`cleanupDir` 则用于清理导入临时文件。
 
 ```json

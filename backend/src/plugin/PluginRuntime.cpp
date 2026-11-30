@@ -111,10 +111,15 @@ bool importServer(const PluginManifest &manifest, const QJsonValue &value,
         const QFileInfo stagingInfo(staging);
         const QString stagingRoot = QDir(AppPaths::pluginDataDir(manifest.id))
                                         .filePath(QStringLiteral("tmp"));
+        const QString cleanStaging = QDir::cleanPath(QDir::fromNativeSeparators(
+            stagingInfo.absoluteFilePath()));
+        const QString cleanRoot = QDir::cleanPath(QDir::fromNativeSeparators(
+            QFileInfo(stagingRoot).absoluteFilePath()));
         if (!stagingInfo.isDir()
-            || !Archive::isInside(stagingRoot, staging)) {
+            || !Archive::isInside(stagingRoot, staging)
+            || cleanStaging.compare(cleanRoot, Qt::CaseInsensitive) == 0) {
             rejectHostAction(outcome, QStringLiteral("PLUGIN_SERVER_IMPORT_INVALID"),
-                             QStringLiteral("导入暂存目录必须位于插件私有 tmp 目录"), staging);
+                             QStringLiteral("导入暂存目录必须是插件私有 tmp 目录下的子目录"), staging);
             return false;
         }
         if (QFileInfo::exists(expectedDir)) {

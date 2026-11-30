@@ -775,12 +775,15 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         apiRevision: request.apiRevision || "",
         firstHasPassword: Object.prototype.hasOwnProperty.call(first, "rconPassword")
       };
-    } else if (request.method === "register" || request.method === "register-escape") {
-      const unsafe = request.method === "register-escape";
-      const id = unsafe ? "porter-unsafe" : "porter-smoke";
-      const staging = unsafe
+    } else if (request.method === "register" || request.method === "register-escape" ||
+               request.method === "register-root") {
+      const escape = request.method === "register-escape";
+      const root = request.method === "register-root";
+      const id = escape ? "porter-unsafe" : (root ? "porter-root" : "porter-smoke");
+      const staging = escape
         ? path.join(pluginData, "exports", "register-escape", "server")
-        : path.join(pluginData, "tmp", "register-fixture", "server");
+        : (root ? path.join(pluginData, "tmp")
+                : path.join(pluginData, "tmp", "register-fixture", "server"));
       fs.mkdirSync(staging, { recursive: true });
       fs.writeFileSync(path.join(staging, "server.properties"), "server-port=26011\n");
       data = { staged: true };
@@ -1016,6 +1019,15 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
                 $escapeImport.error.code -eq "PLUGIN_SERVER_IMPORT_INVALID" -and
                 -not (Test-Path $unsafePorterDir)) `
             ($escapeImport.error.code + " " + $escapeImport.error.message)
+
+        $rootImport = Invoke-Cli @(
+            "plugin", "call", "--name", "smoke.permission", "--method", "register-root") -AllowFailure
+        $rootPorterDir = Join-Path $DataRoot "servers\porter-root"
+        Write-Result "server.import rejects the plugin tmp root itself" `
+            ((-not $rootImport.ok) -and
+                $rootImport.error.code -eq "PLUGIN_SERVER_IMPORT_INVALID" -and
+                -not (Test-Path $rootPorterDir)) `
+            ($rootImport.error.code + " " + $rootImport.error.message)
 
         $register = Invoke-Cli @(
             "plugin", "call", "--name", "smoke.permission", "--method", "register") -AllowFailure

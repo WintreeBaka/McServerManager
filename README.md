@@ -237,7 +237,7 @@ McServerManager/
 
 ```bash
 python tools/static_check.py       # 源码一致性检查（include / 括号 / 声明实现 / 编码陷阱 / CMake 清单）
-powershell -File tools/smoke-test.ps1   # 后端冒烟测试（118 项，含插件权限矩阵，不需要 Docker）
+powershell -File tools/smoke-test.ps1   # 后端冒烟测试（119 项，含插件权限矩阵，不需要 Docker）
 powershell -File tools/gui-smoke.ps1    # 界面冒烟测试（启动、拖拽、快速切页残留对比、截图）
 powershell -File tools/gui-smoke.ps1 -Page settings-runtime -Resize 1100x700 -Screenshot small.png   # 小窗口布局回归
 python tools/check-endpoints.py    # 检查上游 API（Mojang / Paper / Purpur / Fabric / Modrinth…）可用性
@@ -307,7 +307,7 @@ python tools/static_check.py && powershell -File tools/smoke-test.ps1
 
 ```bash
 python tools/static_check.py                  # 源码一致性检查
-powershell -File tools/smoke-test.ps1         # 后端冒烟测试（118 项，含插件权限矩阵）
+powershell -File tools/smoke-test.ps1         # 后端冒烟测试（119 项，含插件权限矩阵）
 powershell -File tools/gui-smoke.ps1          # 界面冒烟测试（拖拽 / 快速切页 / 截图）
 powershell -File tools/ui-perf.ps1            # 界面 CPU 测量（空闲 / 快速切页）
 ```
