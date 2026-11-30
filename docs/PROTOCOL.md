@@ -98,7 +98,7 @@
 
 ```jsonc
 // 管理器 -> 插件（stdin，一行）
-{"apiVersion":"1","plugin":"com.example.perf-tuner","method":"server.beforeStart",
+{"apiVersion":2,"apiRevision":"2.1","plugin":"com.example.perf-tuner","method":"server.beforeStart",
  "params":{"server":{"id":"survival","memory":"16G"}},"caller":"mcsm-cli"}
 
 // 插件 -> 管理器（stdout，一行；可先输出若干 {"type":"log"} 进度行）

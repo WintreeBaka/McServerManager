@@ -1,6 +1,6 @@
 # 容器搬运工（CLI 版）
 
-2.0.0 已迁移到插件 API 2。导入先解压到插件私有暂存目录，再通过 `server.import` 宿主桥由管理器
+2.0.0 已迁移到插件 API 2.1（清单主级别仍为 `apiVersion: 2`）。导入先解压到插件私有暂存目录，再通过 `server.import` 宿主桥由管理器
 事务化登记；不再直接写 `servers.json`，也不会收到 `MCSM_BACKEND`。
 
 和 [完整版](../container-porter/) 功能相同：把 Minecraft 服务器连同它的 Docker 容器导出成一个 `.tar`

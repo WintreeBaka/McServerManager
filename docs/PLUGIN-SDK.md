@@ -1,11 +1,15 @@
 # McServerManager 插件接口说明（Plugin SDK）
 
-版本：**apiVersion 2** · 适用于 McServerManager 1.3.0 及以上
+版本：**API 2.1（apiVersion 2）** · 适用于 McServerManager 1.3.2 及以上
 
 > **破坏性升级：McServerManager 1.3.0 不再执行 API 1 管理器插件。**
 > 插件必须把 `plugin.json` 的 `apiVersion` 改为 `2`，并在 `permissions` 中按需声明能力。
 > API 2 插件安装时默认**不授予任何权限**；用户可以在安装页和「插件管理」中逐项授权或撤销。
 > 关闭权限后插件仍可能运行，但依赖该权限的功能会被拒绝，并在通知和日志中写出原因。
+>
+> **API 2.1 是兼容性扩展：**管理器继续接受 `apiVersion: 2`，API 2.0 插件无需修改即可运行。
+> 2.1 新增服务器快照注入、宿主导入/导出桥接和对应权限，仅使用这些新能力的插件应把
+> `minManagerVersion` 设为 `1.3.2` 或更高。
 
 本文档描述 McServerManager 的**插件包（plugin package）**机制：如何打包、导入、启用，以及
 前端（桌面界面）、后端（CLI 能力）、支持库 / Web 面板三类扩展分别可以调用哪些接口。
@@ -147,7 +151,7 @@ my-plugin-1.0.0.zip
 | `id` | 是 | 插件唯一标识，建议反向域名（`com.example.my-plugin`）。只允许 `A-Za-z0-9._-`，用作安装目录名 |
 | `name` | 是 | 显示名称（支持中文） |
 | `version` | 是 | 插件版本，如 `1.0.0` |
-| `apiVersion` | 是 | **整数**接口版本（见 §4.3）；1.3.0 只接受 `2` |
+| `apiVersion` | 是 | **整数**主接口版本（见 §4.3）；API 2.1 仍写 `2` |
 | `minManagerVersion` | | 建议使用的管理器版本，**只提示用户，不参与硬校验** |
 | `scope` | | `frontend` / `backend` / `web` / `global` / `auto`（默认 `auto`，即自动识别） |
 | `description` / `author` / `homepage` / `license` | | 元信息，显示在插件列表里 |
@@ -186,18 +190,20 @@ my-plugin-1.0.0.zip
 但页面永远不会被打开 —— 实际使用请选 `scope: "backend"` 的插件
 （例如「容器搬运工」的 CLI 版 `com.mcsm.container-porter.cli`）。
 
-### 4.3 apiVersion：整数区间
+### 4.3 apiVersion 与 API 次版本
 
-`apiVersion` 是**整数**，不是语义化版本：管理器每增加**一批新接口**就 `+1`。
+`apiVersion` 仍是**整数主级别**。兼容的新接口在次版本中增量发布，例如当前为 **API 2.1**；
+只有发生破坏性变更时才提升整数主级别。插件清单继续写 `apiVersion: 2`，无需写成 `2.1`。
 
 | 常量 | 含义 |
 | --- | --- |
 | `SUPPORTED_MIN_API` | 仍然支持的最老接口级别；1.3.0 为 `2` |
-| `SUPPORTED_MAX_API` | 当前级别，等于管理器的 `apiVersion` |
+| `SUPPORTED_MAX_API` | 当前主级别，等于管理器的 `apiVersion`；API 2.1 为 `2` |
 
 * 插件的 `apiVersion` **不在 `[MIN, MAX]` 区间内 → 拒绝执行**。API 1 包仍会显示在插件管理中，
   以便用户升级或卸载，但状态会标记为“API 不兼容”。
 * `apiVersion` 必须写成整数 `2`。字符串 `"2"` 会给出兼容警告；省略 `apiVersion` 按 1 处理并拒绝执行。
+* 当前次版本可从 `mcsm-cli plugin api` 的 `apiRevision` 字段读取；API 2.1 的值是 `"2.1"`。
 * `minManagerVersion` 只是给用户看的提示：管理器版本更低时给出警告，**不会**阻止插件加载。
 
 ```json
@@ -214,12 +220,14 @@ my-plugin-1.0.0.zip
 ```json
 {
   "apiVersion": 2,
+  "apiRevision": "2.1",
   "supportedMinApi": 2,
   "supportedMaxApi": 2,
-  "managerVersion": "1.3.0",
+  "managerVersion": "1.3.2",
   "apiVersionPolicy": {
     "type": "integer",
-    "bumpOn": "每增加一批新接口 +1",
+    "revision": "2.1",
+    "bumpOn": "兼容的新接口增加次版本；破坏性变更才提升整数主级别",
     "rejectWhen": "不在 supportedMinApi..supportedMaxApi 区间内",
     "minManagerVersion": "仅提示用户，不参与硬校验"
   }
@@ -252,6 +260,7 @@ my-plugin-1.0.0.zip
 | --- | --- |
 | `mcsm.version` | 管理器版本，如 `1.2.0` |
 | `mcsm.apiVersion` | 当前接口级别（整数，1.3.0 为 `2`） |
+| `mcsm.apiRevision` | 当前兼容次版本；API 2.1 为 `"2.1"` |
 | `mcsm.plugin.id / .name / .version / .scope / .path` | 当前插件信息 |
 
 ### 5.2 日志与通知
@@ -473,6 +482,7 @@ Node.js 后端进程由管理器附加 Node Permission Model 参数：默认只�
 ```json
 {
   "apiVersion": 2,
+  "apiRevision": "2.1",
   "plugin": "com.example.perf-tuner",
   "method": "server.beforeStart",
   "params": { "server": { "id": "survival", "memory": "16G" } },
@@ -522,9 +532,10 @@ Node.js 后端进程由管理器附加 Node Permission Model 参数：默认只�
 * 缺少所需权限时得到 `PERMISSION_DENIED`；API 版本不兼容时得到 `PLUGIN_API_UNSUPPORTED`。
   两种错误都会进入插件日志，并在桌面界面出现通知。
 
-#### 宿主桥接动作
+#### 宿主桥接动作（API 2.1 新增）
 
-只有需要跨出 Node 权限边界、且必须由管理器事务化的操作才使用宿主桥接。管理器先检查响应
+API 2.1 新增此兼容能力；API 2.0 插件不返回这些字段时行为完全不变。只有需要跨出 Node 权限边界、
+且必须由管理器事务化的操作才使用宿主桥接。管理器先检查响应
 仍然是 `ok: true`，再按权限执行；宿主动作失败时整个调用改为失败。
 
 | 响应字段 | 所需权限 | 作用 |
@@ -772,10 +783,13 @@ API 2 把 `permissions` 当作**声明即契约**：清单中声明的能力可�
 
 ## 9. 版本兼容
 
-* `apiVersion` 是整数区间校验（见 §4.3）：只增加新接口时抬 `SUPPORTED_MAX_API`；
-  破坏性变更时抬 `SUPPORTED_MIN_API`，旧插件被明确拒绝而不是行为异常。
+* `apiVersion` 是整数主级别（见 §4.3）；兼容的新接口增加 `apiRevision` 次版本，当前为 API 2.1。
+  破坏性变更才提升整数主级别，并同步调整 `SUPPORTED_MIN_API`。
 * **1.3.0 是破坏性升级**：支持区间从 `1..1` 变为 `2..2`。API 1 插件不会执行，需迁移权限、
   显式写 `apiVersion: 2`，并确认后端只使用 Node.js。
+* **API 2.1（管理器 1.3.2）是兼容扩展**：新增脱敏服务器快照、`serversDir` 请求字段、
+  `registerServer` / `exportFile` 宿主桥，以及 `server.import` / `filesystem.export` 权限。
+  API 2.0 插件无需修改；不使用新能力的插件可继续把 `minManagerVersion` 设为 `1.3.0`。
 * 管理器新增能力时只增加字段、不删除旧字段；插件应当忽略不认识的键。
 * 本版（1.2.0）新增的交互能力：`table` 的 `selectable`/`key`/`rowIds`/`selected`、
   `buttons` 的 `action` 与 `pick`、`mcsm.ui.onAction()`、`ui.selection` 事件（见 §5.3.1）。
@@ -790,12 +804,14 @@ mcsm-cli plugin api --pretty
 ```json
 {
   "apiVersion": 2,
+  "apiRevision": "2.1",
   "supportedMinApi": 2,
   "supportedMaxApi": 2,
-  "managerVersion": "1.3.0",
+  "managerVersion": "1.3.2",
   "apiVersionPolicy": {
     "type": "integer",
-    "bumpOn": "每增加一批新接口 +1",
+    "revision": "2.1",
+    "bumpOn": "兼容的新接口增加次版本；破坏性变更才提升整数主级别",
     "rejectWhen": "不在 supportedMinApi..supportedMaxApi 区间内",
     "minManagerVersion": "仅提示用户，不参与硬校验"
   },
@@ -803,7 +819,8 @@ mcsm-cli plugin api --pretty
   "package": {
     "layout": ["plugin.json", "frontend/index.js", "backend/index.js", "web/index.html", "README.md"],
     "requiredFields": ["id", "name", "version"],
-    "apiVersionType": "整数，每增加一批新接口 +1",
+    "apiRevision": "2.1",
+    "apiVersionType": "整数主级别；兼容的新接口增加 apiRevision 次版本，破坏性变更才提升主级别",
     "supportedApiRange": "2-2"
   },
   "security": {

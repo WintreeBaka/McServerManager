@@ -553,7 +553,9 @@ if (-not $zipTool) {
         ("scope=" + $inspectGlobal.data.scope)
 
     $api = Invoke-Cli @("plugin", "api")
-    Write-Result "plugin api manifest" ($api.ok -and $api.data.apiVersion -eq 2 -and $api.data.scopes.global) `
+    Write-Result "plugin api manifest" `
+        ($api.ok -and $api.data.apiVersion -eq 2 -and $api.data.apiRevision -eq "2.1" -and
+            $api.data.scopes.global) `
         $api.error.message
 
     $installFront = Invoke-Cli @("plugin", "package", "install", "--zip", $frontZip,
@@ -721,6 +723,8 @@ if (-not $zipTool) {
     Write-Result "plugin api 暴露区间与安全策略" `
         ($apiInfo.ok -and $apiInfo.data.apiVersion -eq 2 -and $apiInfo.data.supportedMinApi -eq 2 `
             -and $apiInfo.data.supportedMaxApi -eq 2 -and $apiInfo.data.apiVersionPolicy.type -eq "integer" `
+            -and $apiInfo.data.apiRevision -eq "2.1" `
+            -and $apiInfo.data.apiVersionPolicy.revision -eq "2.1" `
             -and $apiInfo.data.security.installRootPolicy -and $apiInfo.data.permissions.Count -ge 10) `
         "missing apiVersionPolicy/security in plugin api output"
 
@@ -768,6 +772,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       data = {
         count: (request.servers || []).length,
         serversDir: request.serversDir || "",
+        apiRevision: request.apiRevision || "",
         firstHasPassword: Object.prototype.hasOwnProperty.call(first, "rconPassword")
       };
     } else if (request.method === "register") {
@@ -978,6 +983,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         Write-Result "servers.read injects a redacted server snapshot" `
             ($snapshot.ok -and $snapshot.data.data.count -ge 1 -and
                 $snapshotServersDir -eq (Join-Path $DataRoot "servers") -and
+                $snapshot.data.data.apiRevision -eq "2.1" -and
                 -not $snapshot.data.data.firstHasPassword) `
             ($snapshot.error.code + " " + $snapshot.error.message)
 

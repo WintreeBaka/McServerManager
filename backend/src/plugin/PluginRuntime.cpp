@@ -490,6 +490,7 @@ PluginCallOutcome PluginRuntime::call(const PluginManifest &manifest,
 
     QJsonObject request;
     request.insert(QStringLiteral("apiVersion"), PackageManager::apiVersion());
+    request.insert(QStringLiteral("apiRevision"), PackageManager::apiRevision());
     request.insert(QStringLiteral("plugin"), manifest.id);
     request.insert(QStringLiteral("method"), method);
     request.insert(QStringLiteral("params"), params);

@@ -20,11 +20,12 @@
 namespace mcsm {
 namespace {
 
-/// Plugin API level. Bump kPluginApiVersion whenever a new batch of interfaces
-/// is added; raise kPluginApiMinVersion only for breaking changes - that is how
-/// old plugins are retired instead of failing in surprising ways.
+/// Integer API major level plus an additive compatibility revision. New
+/// interfaces advance kPluginApiRevision; breaking changes advance the integer
+/// level and kPluginApiMinVersion so old plugins are rejected explicitly.
 constexpr int kPluginApiVersion = 2;
 constexpr int kPluginApiMinVersion = 2;
+constexpr const char *kPluginApiRevision = "2.1";
 
 QString nowIso()
 {
@@ -129,6 +130,7 @@ QJsonObject PluginManifest::toJson() const
     object.insert(QStringLiteral("name"), name);
     object.insert(QStringLiteral("version"), version);
     object.insert(QStringLiteral("apiVersion"), apiVersion);
+    object.insert(QStringLiteral("apiRevision"), PackageManager::apiRevision());
     object.insert(QStringLiteral("apiSupported"), apiSupported);
     object.insert(QStringLiteral("supportedApiRange"),
                   QStringLiteral("%1-%2")
@@ -176,6 +178,11 @@ QJsonObject PluginManifest::toJson() const
 int PackageManager::apiVersion()
 {
     return kPluginApiVersion;
+}
+
+QString PackageManager::apiRevision()
+{
+    return QString::fromLatin1(kPluginApiRevision);
 }
 
 int PackageManager::supportedMinApi()
@@ -1051,7 +1058,10 @@ QJsonObject PackageManager::apiManifest()
         QStringLiteral("README.md"),
     }));
     packageSection.insert(QStringLiteral("manifestVersion"), apiVersion());
-    packageSection.insert(QStringLiteral("apiVersionType"), QStringLiteral("整数，每增加一批新接口 +1"));
+    packageSection.insert(QStringLiteral("apiRevision"), apiRevision());
+    packageSection.insert(
+        QStringLiteral("apiVersionType"),
+        QStringLiteral("整数主级别；兼容的新接口增加 apiRevision 次版本，破坏性变更才提升主级别"));
     packageSection.insert(QStringLiteral("supportedApiRange"),
                           QStringLiteral("%1-%2").arg(supportedMinApi()).arg(supportedMaxApi()));
     packageSection.insert(QStringLiteral("example"), QJsonObject {
@@ -1205,12 +1215,15 @@ QJsonObject PackageManager::apiManifest()
 
     QJsonObject object;
     object.insert(QStringLiteral("apiVersion"), apiVersion());
+    object.insert(QStringLiteral("apiRevision"), apiRevision());
     object.insert(QStringLiteral("supportedMinApi"), supportedMinApi());
     object.insert(QStringLiteral("supportedMaxApi"), supportedMaxApi());
     object.insert(QStringLiteral("managerVersion"), managerVersion());
     object.insert(QStringLiteral("apiVersionPolicy"), QJsonObject {
         {QStringLiteral("type"), QStringLiteral("integer")},
-        {QStringLiteral("bumpOn"), QStringLiteral("每增加一批新接口 +1")},
+        {QStringLiteral("revision"), apiRevision()},
+        {QStringLiteral("bumpOn"),
+         QStringLiteral("兼容的新接口增加次版本；破坏性变更才提升整数主级别")},
         {QStringLiteral("rejectWhen"), QStringLiteral("不在 supportedMinApi..supportedMaxApi 区间内")},
         {QStringLiteral("minManagerVersion"), QStringLiteral("仅提示用户，不参与硬校验")},
     });

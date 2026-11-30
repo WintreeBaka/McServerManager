@@ -9,8 +9,9 @@
 | [`community/`](community/) | 社区插件索引：只放清单与链接，不提交第三方二进制（预留） |
 | [`../examples/plugins/`](../examples/plugins/) | 可直接安装的示例插件（hello-panel / perf-tuner / ops-console） |
 
-> **API 2：**当前 `official/` 与 `examples/` 中的可运行插件均使用 `apiVersion: 2`，安装时需要逐项
-> 授权清单声明的文件、网络与进程能力。旧 API 1 包仍会保留安装记录，但管理器不会加载或执行。
+> **API 2.1：**当前 `official/` 与 `examples/` 中的可运行插件均使用 `apiVersion: 2`；管理器
+> 当前提供兼容的 API 2.1 增量能力。安装时需要逐项授权清单声明的文件、网络与进程能力。
+> 旧 API 1 包仍会保留安装记录，但管理器不会加载或执行。
 
 > 注意区分三个"plugins"：
 >
@@ -32,7 +33,7 @@ plugins/official/<插件名>/
 约定：
 
 1. `plugin.json` 的 `id` 建议使用 `com.wintreebaka.<name>` 形式，只允许 `A-Za-z0-9._-`；
-2. `apiVersion` 写**整数** `2`；`permissions` 只能使用 SDK 权限目录中的 ID，未声明能力不能授权；
+2. `apiVersion` 写**整数** `2`；API 2.1 仍保持主级别不变。`permissions` 只能使用 SDK 权限目录中的 ID，未声明能力不能授权；
 3. 插件包只能安装到管理器数据目录内，入口必须是包内相对路径（详见
    [docs/PLUGIN-SDK.md](../docs/PLUGIN-SDK.md) 第 8 节）；
 4. 每个插件自带 `README.md` 与 `license` 字段；第三方代码请注明来源与许可。

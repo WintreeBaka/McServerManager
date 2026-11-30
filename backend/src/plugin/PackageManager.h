@@ -19,8 +19,8 @@ struct PluginManifest
     QString id;
     QString name;
     QString version;
-    /// Plugin API level the plugin was written against. Plain integer: every
-    /// batch of new interfaces bumps it by one.
+    /// Plugin API major level the plugin was written against. Additive
+    /// interfaces advance the SDK revision (currently 2.1) without changing it.
     int apiVersion = 1;
     /// Shown to the user only - never used to reject a plugin.
     QString minManagerVersion;
@@ -98,6 +98,8 @@ class PackageManager
 public:
     /// Current (== highest supported) plugin API level.
     static int apiVersion();
+    /// Additive revision within the current API level, for example "2.1".
+    static QString apiRevision();
     /// Oldest API level that still loads. Raised only on breaking changes, which
     /// retires old plugins instead of silently misbehaving.
     static int supportedMinApi();

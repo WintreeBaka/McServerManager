@@ -521,6 +521,7 @@ void PluginHost::loadFrontendPlugins()
                                                     }));
         mcsm.setProperty(QStringLiteral("version"), QCoreApplication::applicationVersion());
         mcsm.setProperty(QStringLiteral("apiVersion"), QStringLiteral("2"));
+        mcsm.setProperty(QStringLiteral("apiRevision"), QStringLiteral("2.1"));
         mcsm.setProperty(QStringLiteral("log"), wrapped.property(QStringLiteral("log")));
         mcsm.setProperty(QStringLiteral("toast"), wrapped.property(QStringLiteral("toast")));
         mcsm.setProperty(QStringLiteral("openUrl"), wrapped.property(QStringLiteral("openUrl")));

@@ -2,7 +2,7 @@
  * 容器搬运工 —— 后端部分（JSON-Line 协议）。
  *
  * 管理器每次调用都会拉起一个 node 进程，从 stdin 读一行 JSON 请求、往 stdout 写一行结果：
- *   { apiVersion, plugin, method, params, caller, dataDir, permissions,
+ *   { apiVersion, apiRevision, plugin, method, params, caller, dataDir, permissions,
  *     managerVersion, servers? , serversDir? }
  *
  * 支持的方法（参数直接编码在方法名里，避免命令行里的引号/空格被吃掉）：

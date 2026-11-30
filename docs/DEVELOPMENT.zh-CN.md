@@ -40,7 +40,7 @@ Windows 推荐使用 Qt Online Installer 安装 `mingw_64` 套件，并同时安
 ### 按开发内容可选
 
 - Docker Desktop：涉及容器启动、日志、备份和镜像操作的端到端测试
-- Node.js 24：运行 API 2 插件后端、Node Permission Model 权限测试和 `node --check` 语法检查
+- Node.js 24：运行 API 2 / 2.1 插件后端、Node Permission Model 权限测试和 `node --check` 语法检查
 - Python 3：静态检查、上游 API 探针和 RCON 调试工具
 - PowerShell 7 或 Windows PowerShell 5.1：Windows 构建、冒烟测试与发布脚本
 
@@ -270,7 +270,8 @@ python tools\check-endpoints.py
 关键规则：
 
 - 插件包只能把文件放在管理器数据目录内，拒绝绝对路径、`..`、符号链接和硬链接越界。
-- 1.3.0 起插件必须声明 `apiVersion: 2`，API 1 包只在管理页显示但不能执行。后端只支持
+- 1.3.0 起插件必须声明 `apiVersion: 2`，API 1 包只在管理页显示但不能执行；管理兼容接口
+  从 1.3.2 起为 API 2.1，新增能力不改变整数主级别。后端只支持
   Node.js，且安装时默认零权限；开发和测试时显式传入 `--grant`，不要使用 `--grant-all`
   掩盖缺失的权限边界。
 - `permissions` 是声明即契约：清单中没有的权限不能授权；新增权限在升级时默认不勾选。权限被

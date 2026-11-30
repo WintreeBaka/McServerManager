@@ -135,7 +135,7 @@ mcsm-cli confirm issue --action config.backup.delete --target <服务器ID>/<配
 
 | 命令 | 说明 |
 | --- | --- |
-| `plugin api` | 导出机器可读的接口清单（作用域、前端命名空间、钩子、CLI 命令） |
+| `plugin api` | 导出机器可读的接口清单（`apiVersion` / `apiRevision`、作用域、前端命名空间、钩子、CLI 命令） |
 | `plugin packages [--enabled]` | 已安装的插件包（含作用域、启用状态、来源 URL） |
 | `plugin package inspect --zip <file>` / `--url <url>` | 只校验：解析 `plugin.json`、自动识别作用域、检查入口文件，不写入磁盘 |
 | `plugin package install --zip <file> [--force] [--disabled] [--expect <id>]` | 从本地 zip 安装（`--force` 覆盖同名插件） |

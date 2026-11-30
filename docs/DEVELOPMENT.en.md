@@ -42,7 +42,7 @@ official installer. macOS can use an official Qt kit.
 ### Optional, depending on the task
 
 - Docker Desktop for container lifecycle, log, backup, and image integration tests
-- Node.js 24 for API 2 plugin backends, Permission Model tests, and `node --check`
+- Node.js 24 for API 2/2.1 plugin backends, Permission Model tests, and `node --check`
 - Python 3 for static checks, upstream API probes, and RCON diagnostics
 - PowerShell 7 or Windows PowerShell 5.1 for Windows builds, smoke tests, and releases
 
@@ -279,7 +279,8 @@ Important constraints:
 - Starting with 1.3.0, packages must declare `apiVersion: 2`. API 1 packages remain visible
   for removal or upgrade but are never executed. Backends are Node.js-only and install with
   zero grants; pass explicit `--grant` values in tests instead of hiding missing boundaries
-  with `--grant-all`.
+  with `--grant-all`. Starting with manager 1.3.2 the additive compatibility revision is
+  API 2.1; the integer `apiVersion` remains `2`.
 - `permissions` is a declared contract. The UI cannot grant an undeclared capability, and new
   permissions default to unchecked during upgrades. A revoked capability must produce
   `PERMISSION_DENIED`, with the failure explained through notifications and logs.
