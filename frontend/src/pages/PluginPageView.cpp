@@ -437,7 +437,10 @@ QWidget *PluginPageView::buildBlock(const QJsonObject &block)
             }
         }
         const int height = qMin(60 + rowCount * 34, 380);
-        table->setMinimumHeight(height);
+        // QTableWidget's default size hint is much taller than a header-only
+        // table. Using a minimum let empty player lists expand to a large card
+        // and push the following lists below the viewport.
+        table->setFixedHeight(height);
         layout->addWidget(table);
 
         return card;

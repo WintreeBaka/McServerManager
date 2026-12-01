@@ -255,9 +255,6 @@
             style: "hint",
             text: "按管理器当前选中的服务器工作。运行中的服务器通过 RCON 执行；停止时可安全修改白名单、OP 与封禁名单文件。"
         });
-        if (busy) {
-            blocks.push({ type: "text", style: "caption", text: "正在执行操作，请稍候…" });
-        }
 
         if (!current) {
             blocks.push({ type: "heading", text: "未选择服务器" });
@@ -314,14 +311,13 @@
             onlineIds.push(player);
             onlineRows.push([player, "在线"]);
         }
-        if (onlineRows.length) {
-            blocks.push(dataTable("在线玩家", ["玩家", "状态"], onlineRows,
-                                  "online", onlineIds, selections.online));
-        } else {
+        blocks.push(dataTable("在线玩家", ["玩家", "状态"], onlineRows,
+                              "online", onlineIds, selections.online));
+        if (!onlineRows.length && !dashboard.rcon.ok) {
             blocks.push({
                 type: "text",
                 style: "caption",
-                text: dashboard.rcon.ok ? "当前没有在线玩家。" : "无法通过 RCON 查询在线玩家。"
+                text: "无法通过 RCON 查询在线玩家。"
             });
         }
         blocks.push({
@@ -362,12 +358,8 @@
             whitelistIds.push(text(allowed.name));
             whitelistRows.push([text(allowed.name), clip(allowed.uuid, 36)]);
         }
-        if (whitelistRows.length) {
-            blocks.push(dataTable("白名单玩家", ["玩家", "UUID"], whitelistRows,
-                                  "whitelist", whitelistIds, selections.whitelist));
-        } else {
-            blocks.push({ type: "text", style: "caption", text: "白名单为空。" });
-        }
+        blocks.push(dataTable("白名单玩家", ["玩家", "UUID"], whitelistRows,
+                              "whitelist", whitelistIds, selections.whitelist));
         blocks.push({
             type: "buttons",
             items: [
@@ -387,12 +379,8 @@
             opIds.push(text(operator.name));
             opRows.push([text(operator.name), text(operator.level || 4), clip(operator.uuid, 36)]);
         }
-        if (opRows.length) {
-            blocks.push(dataTable("服务器 OP", ["玩家", "等级", "UUID"], opRows,
-                                  "ops", opIds, selections.ops));
-        } else {
-            blocks.push({ type: "text", style: "caption", text: "服务器暂时没有 OP。" });
-        }
+        blocks.push(dataTable("服务器 OP", ["玩家", "等级", "UUID"], opRows,
+                              "ops", opIds, selections.ops));
         blocks.push({
             type: "buttons",
             items: [
@@ -409,12 +397,8 @@
             banIds.push(text(banned.name));
             banRows.push([text(banned.name), clip(banned.reason, 42), text(banned.expires)]);
         }
-        if (banRows.length) {
-            blocks.push(dataTable("封禁玩家", ["玩家", "理由", "到期"], banRows,
-                                  "banned", banIds, selections.banned));
-        } else {
-            blocks.push({ type: "text", style: "caption", text: "封禁名单为空。" });
-        }
+        blocks.push(dataTable("封禁玩家", ["玩家", "理由", "到期"], banRows,
+                              "banned", banIds, selections.banned));
         blocks.push({
             type: "buttons",
             items: [
@@ -432,18 +416,14 @@
             knownIds.push(text(known.name));
             knownRows.push([text(known.name), clip(known.uuid, 36)]);
         }
-        if (knownRows.length) {
-            blocks.push(dataTable("玩家缓存", ["玩家", "UUID"], knownRows,
-                                  "known", knownIds, selections.known));
-            if (dashboard.known.length > limit) {
-                blocks.push({
-                    type: "text",
-                    style: "caption",
-                    text: "只显示前 " + limit + " 位已知玩家，共 " + dashboard.known.length + " 位。"
-                });
-            }
-        } else {
-            blocks.push({ type: "text", style: "caption", text: "还没有已知玩家缓存。" });
+        blocks.push(dataTable("玩家缓存", ["玩家", "UUID"], knownRows,
+                              "known", knownIds, selections.known));
+        if (dashboard.known.length > limit) {
+            blocks.push({
+                type: "text",
+                style: "caption",
+                text: "只显示前 " + limit + " 位已知玩家，共 " + dashboard.known.length + " 位。"
+            });
         }
 
         blocks.push({ type: "divider" });
@@ -538,7 +518,6 @@
         var index = 0;
         var succeeded = 0;
         var failed = [];
-        render();
 
         function next() {
             if (index >= targets.length) {
