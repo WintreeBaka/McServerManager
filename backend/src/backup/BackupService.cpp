@@ -83,6 +83,10 @@ bool auditTarArchive(const QString &hostTar, const QString &archivePath, QString
         return false;
     }
     for (const QString &member : members) {
+        // Command output is newline terminated, so splitLines() yields a final
+        // empty element. It is not an archive member and must not be audited.
+        if (member.isEmpty())
+            continue;
         if (!Archive::isSafeRelativePath(member)) {
             if (error)
                 *error = QStringLiteral("备份包含不安全路径：%1").arg(member);

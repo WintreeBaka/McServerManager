@@ -337,6 +337,19 @@ if ($backupName) {
     $archivePath = Join-Path $serverDir ("backups\" + $backupName)
     $archiveOk = (Test-Path $archivePath) -and ((Get-Item $archivePath).Length -gt 100)
     Write-Result "archive exists" $archiveOk ("size=" + (Get-Item $archivePath).Length)
+
+    # An archive created by the manager itself must pass the same path audit
+    # used during restore. Command output is newline terminated, and treating
+    # that final empty line as an archive member used to reject every tar.
+    [System.IO.File]::WriteAllText((Join-Path $worldDir "level.dat"), "changed after backup")
+    $ownRestore = Invoke-Cli @(
+        "backup", "restore", "--id", $serverId, "--backup", $backupName,
+        "--restart", "false"
+    ) -AllowFailure
+    $restoredLevel = Get-Content (Join-Path $worldDir "level.dat") -Raw
+    Write-Result "backup created by manager can be restored" `
+        ($ownRestore.ok -and $restoredLevel.Trim() -eq "smoke level data") `
+        ($ownRestore.error.message + " " + $ownRestore.error.detail)
 }
 
 $backupList = Invoke-Cli @("backup", "list", "--id", $serverId)
