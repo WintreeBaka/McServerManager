@@ -1158,7 +1158,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         $official = Invoke-Cli @("plugin", "package", "inspect", "--zip", $officialZip) -AllowFailure
         $officialPerms = @($official.data.permissions)
         Write-Result "official player-admin package is API 2/global" `
-            ($official.ok -and $official.data.version -eq "2.0.0" -and
+            ($official.ok -and $official.data.version -eq "2.0.1" -and
                 $official.data.apiVersion -eq 2 -and $official.data.scope -eq "global" -and
                 $officialPerms -contains "filesystem.server.read" -and
                 $officialPerms -contains "filesystem.server.write" -and

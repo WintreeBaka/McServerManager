@@ -314,7 +314,7 @@ function mojangUuid(name) {
             hostname: "api.mojang.com",
             path: "/users/profiles/minecraft/" + encodeURIComponent(name),
             method: "GET",
-            headers: { "User-Agent": "McServerManager-player-admin/2.0.0" },
+            headers: { "User-Agent": "McServerManager-player-admin/2.0.1" },
             timeout: MOJANG_TIMEOUT_MS
         }, (response) => {
             let text = "";
@@ -606,12 +606,14 @@ async function performAction(context, record, action, player, value, value2, opt
     }
 
     let online = null;
+    let rconAvailable = false;
     try {
         online = await probe(context, record);
+        rconAvailable = true;
     } catch (error) {
         online = { ok: false, error: error.message || String(error) };
     }
-    const running = Boolean(online.ok);
+    const running = rconAvailable;
     if (!running && String(record.status || "").toLowerCase() === "running") {
         return done(false,
                     "服务器正在运行但 RCON 不可用，已拒绝直接修改玩家文件。请在 server.properties 中启用 enable-rcon=true 并配置 rcon.password 后重启服务器",

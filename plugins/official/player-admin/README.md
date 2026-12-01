@@ -1,9 +1,9 @@
-# 玩家管理 2.0.0（McServerManager 官方插件）
+# 玩家管理 2.0.1（McServerManager 官方插件）
 
 为管理器中**当前选中的服务器**提供玩家管理页面：在线玩家、白名单、OP 与
 封禁名单，以及踢出、封禁、标题、私信、游戏模式和全服广播。
 
-> 插件版本 **2.0.0**，使用插件接口 **API 2**，需要 McServerManager **1.3.0 或更高**。
+> 插件版本 **2.0.1**，使用插件接口 **API 2**，需要 McServerManager **1.3.0 或更高**。
 > 作用域为 `global`（原生页面 + Node.js 后端）。
 
 ## 功能
@@ -80,19 +80,20 @@ RCON，并在正版模式下退回离线 UUID，因此运行中的服务器无�
 
 ```powershell
 powershell -File plugins\build-plugins.ps1
-build\bin\mcsm-cli.exe plugin package inspect --zip dist\plugins\com.mcsm.player-admin-2.0.0.zip
-build\bin\mcsm-cli.exe plugin package install --zip dist\plugins\com.mcsm.player-admin-2.0.0.zip `
+build\bin\mcsm-cli.exe plugin package inspect --zip dist\plugins\com.mcsm.player-admin-2.0.1.zip
+build\bin\mcsm-cli.exe plugin package install --zip dist\plugins\com.mcsm.player-admin-2.0.1.zip `
   --grant ui.pages,servers.read,filesystem.server.read,filesystem.server.write,network.outbound
 ```
 
 后端单元测试使用 Node.js 内置测试运行器，不需要服务器或 Docker：
 
 ```powershell
-node --test plugins\official\player-admin\tests\backend.test.js
+node --test plugins\official\player-admin\tests\*.test.js
 ```
 
 测试覆盖清单版本与作用域、目录穿越拒绝、离线白名单 UUID、网络权限门禁、损坏名单不覆盖、
-运行中无 RCON 时拒绝改文件、原生 RCON 认证与分片响应，以及 JSON-Line 后端入口。
+运行中无 RCON 时拒绝改文件、成功探测后的在线操作、原生 RCON 认证与分片响应、JSON-Line
+后端入口，以及前端保留命令返回的具体错误文案。
 
 ## 目录
 
@@ -102,6 +103,7 @@ plugins/official/player-admin/
 ├── frontend/index.js        管理器原生页面
 ├── backend/index.js         JSON-Line 后端入口
 ├── backend/lib/mcsm.js      路径校验、RCON、名单与玩家操作
-├── tests/backend.test.js    Node 单元测试
+├── tests/backend.test.js    后端与 RCON 回归测试
+├── tests/frontend.test.js   前端错误呈现回归测试
 └── README.md
 ```

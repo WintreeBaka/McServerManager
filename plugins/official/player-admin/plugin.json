@@ -1,7 +1,7 @@
 {
   "id": "com.mcsm.player-admin",
   "name": "玩家管理",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "apiVersion": 2,
   "minManagerVersion": "1.3.0",
   "scope": "global",

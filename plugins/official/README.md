@@ -6,7 +6,7 @@
 
 | 插件 | 作用域 | 说明 |
 | --- | --- | --- |
-| [`player-admin/`](player-admin/) | global（前端 + 后端） | 玩家管理 2.0.0：白名单 / 封禁 / OP 名单，以及在线玩家操作与离线名单管理 |
+| [`player-admin/`](player-admin/) | global（前端 + 后端） | 玩家管理 2.0.1：白名单 / 封禁 / OP 名单，以及在线玩家操作与离线名单管理 |
 | [`container-porter/`](container-porter/) | global（前端 + 后端） | 容器搬运工：导出、导入服务器数据与镜像 |
 | [`container-porter-cli/`](container-porter-cli/) | backend | 容器搬运工的命令行版本 |
 

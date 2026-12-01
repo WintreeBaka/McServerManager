@@ -72,10 +72,10 @@ function collectPackets(buffer, onPacket) {
     return buffer;
 }
 
-test("manifest is API 2, global and version 2.0.0", () => {
+test("manifest is API 2, global and version 2.0.1", () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "plugin.json"), "utf8"));
     assert.equal(manifest.id, "com.mcsm.player-admin");
-    assert.equal(manifest.version, "2.0.0");
+    assert.equal(manifest.version, "2.0.1");
     assert.equal(manifest.apiVersion, 2);
     assert.equal(manifest.scope, "global");
     assert.equal(manifest.backend.runtime, "node");
@@ -266,7 +266,68 @@ test("native RCON authenticates, frames a command and joins fragmented responses
     }
 });
 
-test("JSON-line backend reports 2.0.0 and an empty dashboard without a server", () => {
+test("a successful RCON probe allows online player actions", async () => {
+    const paths = prepare();
+    const sockets = [];
+    const commands = [];
+    const server = net.createServer((socket) => {
+        sockets.push(socket);
+        let buffer = Buffer.alloc(0);
+        socket.on("data", (chunk) => {
+            buffer = Buffer.concat([buffer, chunk]);
+            buffer = collectPackets(buffer, (id, type, body) => {
+                if (type === 3) {
+                    socket.write(encodePacket(body === "s3cret" ? id : -1, 2, ""));
+                    return;
+                }
+                if (type === 2) {
+                    commands.push(body);
+                    const response = body === "list"
+                        ? "There are 1 of a max of 20 players online: Steve"
+                        : "Command executed";
+                    socket.write(encodePacket(id, 0, response));
+                }
+            });
+        });
+    });
+
+    try {
+        await new Promise((resolve, reject) => {
+            server.once("error", reject);
+            server.listen(0, "127.0.0.1", resolve);
+        });
+        const port = server.address().port;
+        const context = core.createContext(paths);
+        const record = addServer(
+            paths,
+            "rcon-action",
+            "running",
+            "online-mode=false\nenable-rcon=true\nrcon.password=s3cret\nrcon.port=" + port + "\n"
+        );
+        record.rconPort = port;
+
+        const result = await core.performAction(
+            context, record, "gamemode", "Steve", "adventure", "", { timeoutMs: 1500 }
+        );
+        assert.equal(result.ok, true, result.message);
+        assert.equal(result.via, "rcon");
+        assert.deepEqual(commands, ["list", "gamemode adventure Steve"]);
+    } finally {
+        for (const socket of sockets) {
+            socket.destroy();
+        }
+        if (typeof server.closeAllConnections === "function") {
+            server.closeAllConnections();
+        }
+        await Promise.race([
+            new Promise((resolve) => server.close(resolve)),
+            new Promise((resolve) => setTimeout(resolve, 1000))
+        ]);
+        cleanup();
+    }
+});
+
+test("JSON-line backend reports 2.0.1 and an empty dashboard without a server", () => {
     const paths = prepare();
     try {
         const backend = path.join(__dirname, "..", "backend", "index.js");
@@ -294,7 +355,7 @@ test("JSON-line backend reports 2.0.0 and an empty dashboard without a server", 
         };
         const health = call(Object.assign({}, base, { method: "health" }));
         assert.equal(health.ok, true);
-        assert.equal(health.data.version, "2.0.0");
+        assert.equal(health.data.version, "2.0.1");
         assert.equal(health.data.apiVersion, 2);
 
         const page = call(Object.assign({}, base, { method: "dashboard" }));

@@ -41,7 +41,7 @@ function readManifest() {
 }
 
 const MANIFEST = readManifest();
-const PLUGIN_VERSION = String(MANIFEST.version || "2.0.0");
+const PLUGIN_VERSION = String(MANIFEST.version || "2.0.1");
 
 function reply(object) {
     process.stdout.write(JSON.stringify(object) + "\n");

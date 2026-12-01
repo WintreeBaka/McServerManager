@@ -75,7 +75,7 @@
 
 首批官方插件：[`plugins/official/player-admin`](plugins/official/player-admin/) —— 玩家管理页面，
 管理白名单 / 封禁 / OP 名单，并对在线或已知玩家执行踢出、标题、私信、游戏模式等操作
-（源码在仓库内，`plugins/build-plugins.ps1` 可直接打包）。2.0.0 使用 API 2、原生 Node RCON
+（源码在仓库内，`plugins/build-plugins.ps1` 可直接打包）。2.0.1 使用 API 2、原生 Node RCON
 与权限隔离，支持 `scope: global`。
 
 **界面**

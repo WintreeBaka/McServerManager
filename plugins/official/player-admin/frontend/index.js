@@ -124,11 +124,13 @@
     function unwrap(reply) {
         if (!reply || !reply.ok) {
             var outerError = reply && reply.error;
+            var outerMessage = typeof outerError === "string"
+                ? outerError
+                : text(outerError && outerError.message);
             return {
                 ok: false,
-                code: text(outerError && outerError.code),
-                message: text((outerError && outerError.message) || (reply && reply.message)
-                              || "插件后端调用失败")
+                code: text((reply && reply.code) || (outerError && outerError.code)),
+                message: text(outerMessage || (reply && reply.message) || "插件后端调用失败")
             };
         }
         var wrapper = reply.data || {};
