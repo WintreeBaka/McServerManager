@@ -70,6 +70,7 @@ private:
     PluginExtensionsPage *m_pluginsPage = nullptr;
     QStackedWidget *m_stack = nullptr;
     ToggleSwitch *m_experimentalSwitch = nullptr;
+    ToggleSwitch *m_containerEditingSwitch = nullptr;
     int m_section = 0;
 
     SegmentedControl *m_themeSwitch = nullptr;

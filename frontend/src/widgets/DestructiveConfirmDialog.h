@@ -26,6 +26,8 @@ public:
     QString confirmationToken() const { return m_token; }
     QString confirmationCode() const { return m_code; }
     bool optionChecked() const;
+    void setWarningTitle(const QString &text);
+    void setConfirmText(const QString &text);
 
 private:
     void requestChallenge();
@@ -38,6 +40,7 @@ private:
     QLabel *m_codeLabel = nullptr;
     QLabel *m_statusLabel = nullptr;
     QLineEdit *m_codeEdit = nullptr;
+    QLabel *m_warningTitle = nullptr;
     QCheckBox *m_option = nullptr;
     GradientButton *m_confirm = nullptr;
     bool m_optionRequired = false;

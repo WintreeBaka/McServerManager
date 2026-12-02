@@ -28,6 +28,7 @@ signals:
     void openConfigRequested(const QString &serverId);
     void openBackupRequested(const QString &serverId);
     void openPluginRequested(const QString &serverId);
+    void openContainerRequested(const QString &serverId);
 
 private slots:
     void onListSelectionChanged();
@@ -70,6 +71,7 @@ private:
     GradientButton *m_configButton = nullptr;
     GradientButton *m_backupButton = nullptr;
     GradientButton *m_pluginButton = nullptr;
+    GradientButton *m_containerButton = nullptr;
     GradientButton *m_deleteButton = nullptr;
 
     QLabel *m_valuePort = nullptr;

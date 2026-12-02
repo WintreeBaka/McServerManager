@@ -57,8 +57,12 @@ ServerInfo ServerInfo::fromJson(const QJsonObject &object)
     info.mcVersion = string(object, QStringLiteral("mcVersion"));
     info.build = string(object, QStringLiteral("build"));
     info.image = string(object, QStringLiteral("image"));
+    info.runtime = string(object, QStringLiteral("runtime"), QStringLiteral("docker"));
+    info.jdkHome = string(object, QStringLiteral("jdkHome"));
     info.memory = string(object, QStringLiteral("memory"), QStringLiteral("4G"));
     info.memoryLimit = string(object, QStringLiteral("memoryLimit"));
+    info.extraJavaOptions = string(object, QStringLiteral("extraJavaOptions"));
+    info.startScriptExtra = string(object, QStringLiteral("startScriptExtra"));
     info.levelName = string(object, QStringLiteral("levelName"), QStringLiteral("world"));
     info.motd = string(object, QStringLiteral("motd"));
     info.status = string(object, QStringLiteral("status"), QStringLiteral("stopped"));

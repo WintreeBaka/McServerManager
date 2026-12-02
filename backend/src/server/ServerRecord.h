@@ -28,6 +28,7 @@ struct ServerRecord
     QString memory;                           // heap size, e.g. 4G
     QString memoryLimit;                      // container limit, e.g. 5g
     QString extraJavaOptions;
+    QString startScriptExtra;                 // custom shell commands before exec java
     int port = 25565;
     int rconPort = 25575;
     QString rconPassword;

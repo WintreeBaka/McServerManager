@@ -17,8 +17,12 @@ struct ServerInfo
     QString mcVersion;
     QString build;
     QString image;
+    QString runtime;
+    QString jdkHome;
     QString memory;
     QString memoryLimit;
+    QString extraJavaOptions;
+    QString startScriptExtra;
     QString levelName;
     QString motd;
     QString status;

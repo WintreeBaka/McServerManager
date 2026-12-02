@@ -13,6 +13,9 @@ public:
     explicit Sidebar(QWidget *parent = nullptr);
 
     void addItem(const QString &glyph, const QString &label, const QString &tooltip = QString());
+    /// Removes every item. Used when the feature-gated container entry changes
+    /// the visible order ahead of plugin pages.
+    void clearItems();
     /// Removes every trailing item so only `count` entries remain. Plugin pages
     /// always append to the end, so this is enough to drop them again.
     void truncate(int count);

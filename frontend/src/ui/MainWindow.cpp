@@ -12,6 +12,7 @@
 #include "pages/BackupPage.h"
 #include "pages/ConfigPage.h"
 #include "pages/ConsolePage.h"
+#include "pages/ContainerPage.h"
 #include "pages/CreateServerDialog.h"
 #include "pages/DashboardPage.h"
 #include "pages/PluginPage.h"
@@ -29,7 +30,17 @@
 namespace mcsm {
 namespace {
 
-enum PageIndex { Dashboard = 0, Servers, Console, Config, Backup, Plugin, Settings, PageCount };
+enum PageIndex {
+    Dashboard = 0,
+    Servers,
+    Console,
+    Config,
+    Backup,
+    Plugin,
+    Settings,
+    Container,
+    PageCount
+};
 
 } // namespace
 
@@ -103,8 +114,6 @@ void MainWindow::buildUi()
     // extensions live in 设置 → 插件扩展, so the two must not share a label
     m_sidebar->addItem(QStringLiteral("✦"), QStringLiteral("服务器插件"),
                        QStringLiteral("为选中的服务器安装 / 管理 Bukkit、Paper 插件"));
-    m_baseSidebarItems = m_sidebar->itemCount();
-
     m_stack = new AnimatedStack(content);
     m_dashboard = new DashboardPage(m_stack);
     m_servers = new ServersPage(m_stack);
@@ -113,6 +122,7 @@ void MainWindow::buildUi()
     m_backup = new BackupPage(m_stack);
     m_plugin = new PluginPage(m_stack);
     m_settings = new SettingsPage(m_stack);
+    m_container = new ContainerPage(m_stack);
     m_stack->addPage(m_dashboard);
     m_stack->addPage(m_servers);
     m_stack->addPage(m_console);
@@ -120,6 +130,7 @@ void MainWindow::buildUi()
     m_stack->addPage(m_backup);
     m_stack->addPage(m_plugin);
     m_stack->addPage(m_settings);
+    m_stack->addPage(m_container);
     m_stack->setDuration(300);
 
     contentLayout->addWidget(m_sidebar);
@@ -142,8 +153,8 @@ void MainWindow::buildUi()
     m_toasts = new ToastHost(central);
     m_toasts->raise();
 
-    // sidebar items and stack pages line up for the built in pages; plugin
-    // pages are appended after them, so they need an explicit mapping
+    // The sidebar has a conditional container entry, so visible rows use an
+    // explicit mapping to stack page indexes instead of assuming 1:1 order.
     connect(m_sidebar, &Sidebar::itemSelected, this, &MainWindow::selectSidebarItem);
 
     // Ctrl+1 … Ctrl+7 jump between pages (also used by the automated UI test).
@@ -180,6 +191,23 @@ void MainWindow::buildUi()
         AppContext::instance()->setSelectedServerId(id);
         navigateTo(Plugin);
     });
+    connect(m_servers, &ServersPage::openContainerRequested, this, [this](const QString &id) {
+        AppContext::instance()->setSelectedServerId(id);
+        navigateTo(Container);
+    });
+    connect(AppContext::instance(), &AppContext::experimentalChanged, this, [this](bool) {
+        rebuildNavigation();
+        if (m_stack->currentIndex() == Container
+            && !(AppContext::instance()->experimentalEnabled()
+                 && AppContext::instance()->containerEditingEnabled()))
+            navigateTo(Dashboard);
+    });
+    connect(AppContext::instance(), &AppContext::containerEditingChanged, this, [this](bool) {
+        rebuildNavigation();
+        if (m_stack->currentIndex() == Container
+            && !AppContext::instance()->containerEditingEnabled())
+            navigateTo(Dashboard);
+    });
 
     // ---- plugin contributed pages -------------------------------------------
     PluginHost *plugins = AppContext::instance()->plugins();
@@ -194,12 +222,16 @@ void MainWindow::buildUi()
     for (const PluginPageInfo &page : plugins->pages())
         addPluginPage(page.id);
 
-    m_sidebar->setCurrentIndex(Dashboard);
+    rebuildNavigation();
 }
 
 void MainWindow::navigateTo(int index)
 {
     if (index < 0 || index >= m_stack->count() || index == m_stack->currentIndex())
+        return;
+    if (index == Container
+        && !(AppContext::instance()->experimentalEnabled()
+             && AppContext::instance()->containerEditingEnabled()))
         return;
     // let the page we are leaving release its resources (log streams, timers)
     if (auto *leaving = qobject_cast<PageBase *>(m_stack->currentWidget()))
@@ -215,25 +247,52 @@ void MainWindow::navigateTo(int index)
 
 void MainWindow::syncSidebarTo(int pageIndex)
 {
-    // Page order: 6 pages with a sidebar entry, then 设置 (gear button only),
-    // then every plugin contributed page.
-    int sidebarIndex = -1;
-    if (pageIndex >= 0 && pageIndex < m_baseSidebarItems)
-        sidebarIndex = pageIndex;
-    else if (pageIndex >= PageCount)
-        sidebarIndex = m_baseSidebarItems + (pageIndex - PageCount);
-    m_sidebar->setCurrentIndex(sidebarIndex);
+    m_sidebar->setCurrentIndex(m_sidebarPages.indexOf(pageIndex));
 }
 
 void MainWindow::selectSidebarItem(int sidebarIndex)
 {
-    if (sidebarIndex < 0)
+    if (sidebarIndex < 0 || sidebarIndex >= m_sidebarPages.size())
         return;
-    if (sidebarIndex < m_baseSidebarItems) {
-        navigateTo(sidebarIndex);
-        return;
+    navigateTo(m_sidebarPages.at(sidebarIndex));
+}
+
+void MainWindow::rebuildNavigation()
+{
+    m_sidebar->clearItems();
+    m_sidebarPages.clear();
+
+    const auto addPage = [this](int page, const QString &glyph, const QString &label,
+                                const QString &tooltip) {
+        m_sidebar->addItem(glyph, label, tooltip);
+        m_sidebarPages.append(page);
+    };
+    addPage(Dashboard, QStringLiteral("▤"), QStringLiteral("总览"),
+            QStringLiteral("服务器与环境概览"));
+    addPage(Servers, QStringLiteral("▣"), QStringLiteral("服务器"),
+            QStringLiteral("服务器列表与详情"));
+    if (AppContext::instance()->experimentalEnabled()
+        && AppContext::instance()->containerEditingEnabled()) {
+        addPage(Container, QStringLiteral("◇"), QStringLiteral("容器"),
+                QStringLiteral("实验性：修改已有容器并重建"));
     }
-    navigateTo(PageCount + (sidebarIndex - m_baseSidebarItems));
+    addPage(Console, QStringLiteral("▶"), QStringLiteral("控制台"),
+            QStringLiteral("实时日志与指令"));
+    addPage(Config, QStringLiteral("✎"), QStringLiteral("配置文件"),
+            QStringLiteral("快捷 / 专家配置"));
+    addPage(Backup, QStringLiteral("▥"), QStringLiteral("备份"),
+            QStringLiteral("定时备份与回滚"));
+    addPage(Plugin, QStringLiteral("✦"), QStringLiteral("服务器插件"),
+            QStringLiteral("为选中的服务器安装 / 管理 Bukkit、Paper 插件"));
+
+    for (const PluginPageInfo &info : AppContext::instance()->plugins()->pages()) {
+        const int page = indexOfPluginPage(info.id);
+        if (page < 0)
+            continue;
+        addPage(page, info.icon.isEmpty() ? QStringLiteral("✦") : info.icon, info.title,
+                QStringLiteral("%1 · 来自插件 %2").arg(info.title, info.pluginName));
+    }
+    syncSidebarTo(m_stack->currentIndex());
 }
 
 int MainWindow::indexOfPluginPage(const QString &pageId) const
@@ -255,9 +314,8 @@ void MainWindow::addPluginPage(const QString &pageId)
     auto *view = new PluginPageView(info, m_stack);
     view->setBlocks(plugins->pageContent(pageId));
     m_stack->addPage(view);
-    m_sidebar->addItem(info.icon.isEmpty() ? QStringLiteral("✦") : info.icon, info.title,
-                       QStringLiteral("%1 · 来自插件 %2").arg(info.title, info.pluginName));
     m_pluginPages.insert(pageId, view);
+    rebuildNavigation();
     updateStatusStrip();
 }
 
@@ -281,7 +339,7 @@ void MainWindow::removePluginPages()
     for (PluginPageView *view : views)
         m_stack->removePage(view);
     m_pluginPages.clear();
-    m_sidebar->truncate(m_baseSidebarItems);
+    rebuildNavigation();
 
     if (wasOnPluginPage) {
         navigateTo(Dashboard);
@@ -319,6 +377,7 @@ void MainWindow::showPage(const QString &name)
         {QStringLiteral("logs"), Console},        {QStringLiteral("config"), Config},
         {QStringLiteral("backup"), Backup},       {QStringLiteral("backups"), Backup},
         {QStringLiteral("plugin"), Plugin},       {QStringLiteral("plugins"), Plugin},
+        {QStringLiteral("container"), Container}, {QStringLiteral("containers"), Container},
         {QStringLiteral("settings"), Settings},
     };
     const int index = pages.value(name.trimmed().toLower(), -1);

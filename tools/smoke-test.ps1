@@ -241,6 +241,45 @@ Write-Result "server update motd newline rejected" `
     ((-not $badUpdateMotd.ok) -and $badUpdateMotd.error.code -eq "INVALID_ARGUMENT") `
     ("code=" + $badUpdateMotd.error.code)
 
+$badUpdateMemory = Invoke-Cli @(
+    "server", "update", "--id", $serverId, "--memory", "2GB"
+) -AllowFailure
+Write-Result "server update memory format rejected" `
+    ((-not $badUpdateMemory.ok) -and $badUpdateMemory.error.code -eq "INVALID_ARGUMENT") `
+    ("code=" + $badUpdateMemory.error.code)
+
+$badUpdateImage = Invoke-Cli @(
+    "server", "update", "--id", $serverId, "--image", "bad image;rm -rf /"
+) -AllowFailure
+Write-Result "server update image injection rejected" `
+    ((-not $badUpdateImage.ok) -and $badUpdateImage.error.code -eq "INVALID_ARGUMENT") `
+    ("code=" + $badUpdateImage.error.code)
+
+$customStartup = "echo smoke-custom-startup"
+$updateStartup = Invoke-Cli @(
+    "server", "update", "--id", $serverId, "--start-script", $customStartup
+)
+$scriptWithCustomStartup = Get-Content (Join-Path $serverDir "start.sh") -Raw
+Write-Result "server update writes custom startup commands" `
+    ($updateStartup.ok -and $scriptWithCustomStartup.Contains($customStartup) -and
+        $scriptWithCustomStartup.IndexOf($customStartup) -lt $scriptWithCustomStartup.IndexOf("exec java ")) `
+    $updateStartup.error.message
+Invoke-Cli @("server", "update", "--id", $serverId, "--start-script", "") | Out-Null
+
+$recreateNoConfirm = Invoke-Cli @(
+    "server", "update", "--id", $serverId, "--memory", "3G",
+    "--image", "eclipse-temurin:21-jre", "--recreate", "true"
+) -AllowFailure
+Write-Result "container recreate requires backend confirmation" `
+    ((-not $recreateNoConfirm.ok) -and $recreateNoConfirm.error.code -eq "CONFIRMATION_REQUIRED") `
+    ("code=" + $recreateNoConfirm.error.code)
+
+$afterRejectedRecreate = Invoke-Cli @("server", "get", "--id", $serverId)
+Write-Result "rejected recreate leaves container settings unchanged" `
+    ($afterRejectedRecreate.ok -and $afterRejectedRecreate.data.memory -eq "2G" -and
+        $afterRejectedRecreate.data.image -eq "eclipse-temurin:17-jre") `
+    ("memory=" + $afterRejectedRecreate.data.memory + " image=" + $afterRejectedRecreate.data.image)
+
 # ----------------------------------------------------------------- config ----
 Write-Host ""
 Write-Host "configuration" -ForegroundColor Cyan

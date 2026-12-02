@@ -102,6 +102,10 @@ SettingsPage::SettingsPage(QWidget *parent)
         updateNavState();
         updateJdkSection();
     });
+    connect(context, &AppContext::containerEditingChanged, this, [this](bool enabled) {
+        if (m_containerEditingSwitch)
+            m_containerEditingSwitch->setChecked(enabled);
+    });
     connect(context->backend(), &BackendClient::availabilityChanged, this, [this](bool available) {
         m_backendStatus->setText(available ? QStringLiteral("✔ 后端可用")
                                            : QStringLiteral("✕ 未找到 mcsm-cli"));
@@ -300,6 +304,40 @@ QWidget *SettingsPage::buildExperimentalPage()
     auto *card = new CardFrame(this);
     auto *layout = CardFrame::verticalLayout(card, 20, 14);
     layout->addWidget(makeSectionHeader(QStringLiteral("实验性功能"), QString(), nullptr, card));
+
+    auto *editRow = new CardFrame(card);
+    editRow->setVariant(CardFrame::Alt);
+    auto *editLayout = new QHBoxLayout(editRow);
+    editLayout->setContentsMargins(16, 14, 16, 14);
+    editLayout->setSpacing(16);
+
+    auto *editColumn = new QVBoxLayout();
+    editColumn->setSpacing(4);
+    editColumn->addWidget(makeLabel(QStringLiteral("可修改已创建的容器"), QStringLiteral("subtitle"),
+                                    editRow));
+    auto *dangerHint = makeLabel(
+        QStringLiteral("危险功能，目前处于实验性阶段。修改已有容器可能会损坏服务器，"
+                       "请先使用容器搬运工插件导出容器或完成备份。"),
+        QStringLiteral("hint"), editRow);
+    dangerHint->setWordWrap(true);
+    dangerHint->setStyleSheet(
+        QStringLiteral("color: %1;").arg(ThemeManager::instance()->palette().danger.name()));
+    editColumn->addWidget(dangerHint);
+
+    m_containerEditingSwitch = new ToggleSwitch(editRow);
+    m_containerEditingSwitch->setOnText(QStringLiteral("已开启"), QStringLiteral("已关闭"));
+    m_containerEditingSwitch->setChecked(AppContext::instance()->containerEditingEnabled());
+    editLayout->addLayout(editColumn, 1);
+    editLayout->addWidget(m_containerEditingSwitch, 0, Qt::AlignVCenter);
+    layout->addWidget(editRow);
+    connect(m_containerEditingSwitch, &ToggleSwitch::toggled, this, [](bool checked) {
+        AppContext::instance()->setContainerEditingEnabled(checked);
+        AppContext::instance()->logActivity(
+            checked ? QStringLiteral("已开启已有容器修改功能")
+                    : QStringLiteral("已关闭已有容器修改功能"),
+            checked ? QStringLiteral("warning") : QStringLiteral("info"));
+    });
+
     auto *neverClick = new GradientButton(QStringLiteral("千万别点"), card);
     neverClick->setStyle(GradientButton::Danger);
     neverClick->setMinimumWidth(132);

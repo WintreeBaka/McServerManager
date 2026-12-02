@@ -3,6 +3,7 @@
 #include <QMainWindow>
 #include <QHash>
 #include <QPixmap>
+#include <QVector>
 
 class QLabel;
 
@@ -11,6 +12,7 @@ namespace mcsm {
 class AnimatedStack;
 class BackupPage;
 class ConfigPage;
+class ContainerPage;
 class ConsolePage;
 class DashboardPage;
 class PluginPage;
@@ -46,6 +48,7 @@ private:
     void syncPluginPageContent(const QString &pageId);
     void removePluginPages();
     int indexOfPluginPage(const QString &pageId) const;
+    void rebuildNavigation();
     void selectSidebarItem(int sidebarIndex);
     void syncSidebarTo(int pageIndex);
     /// Repaints the cached solid window background.
@@ -66,8 +69,9 @@ private:
     BackupPage *m_backup = nullptr;
     PluginPage *m_plugin = nullptr;
     SettingsPage *m_settings = nullptr;
+    ContainerPage *m_container = nullptr;
     QHash<QString, PluginPageView *> m_pluginPages;
-    int m_baseSidebarItems = 0;
+    QVector<int> m_sidebarPages;
     /// The solid window background is rasterised once per size/theme instead of
     /// on every repaint.
     QPixmap m_background;

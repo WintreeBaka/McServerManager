@@ -23,6 +23,15 @@ void Sidebar::addItem(const QString &glyph, const QString &label, const QString 
     update();
 }
 
+void Sidebar::clearItems()
+{
+    m_items.clear();
+    m_current = -1;
+    m_hovered = -1;
+    updateGeometry();
+    update();
+}
+
 void Sidebar::setCurrentIndex(int index)
 {
     if (index < -1 || index >= m_items.size())

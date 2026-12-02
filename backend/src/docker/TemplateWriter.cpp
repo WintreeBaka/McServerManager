@@ -177,6 +177,11 @@ QString TemplateWriter::startScriptContent(const ServerRecord &record)
         script.replace(QStringLiteral("exec java "),
                        QStringLiteral("echo \"[mcsm] plugin tuning: %1\"\nexec java ").arg(tuning));
     }
+    const QString custom = record.startScriptExtra.trimmed();
+    if (!custom.isEmpty()) {
+        script.replace(QStringLiteral("exec java "),
+                       QStringLiteral("# custom startup commands\n%1\nexec java ").arg(custom));
+    }
     return script;
 }
 

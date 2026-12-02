@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 
 #include "backup/BackupService.h"
 #include "cli/ConfirmationService.h"
@@ -399,6 +400,7 @@ Result CommandRouter::cmdServer()
         applyText(QStringLiteral("memory"), &updated.memory);
         applyText(QStringLiteral("memory-limit"), &updated.memoryLimit);
         applyText(QStringLiteral("java-options"), &updated.extraJavaOptions);
+        applyText(QStringLiteral("start-script"), &updated.startScriptExtra);
         applyText(QStringLiteral("image"), &updated.image);
         applyText(QStringLiteral("level-name"), &updated.levelName);
         applyText(QStringLiteral("motd"), &updated.motd);
@@ -428,13 +430,105 @@ Result CommandRouter::cmdServer()
         }
         if (m_args.has(QStringLiteral("java"))) {
             updated.javaMajor = m_args.intValue(QStringLiteral("java"), updated.javaMajor);
-            if (updated.image.isEmpty() || m_args.has(QStringLiteral("java")))
+            if (!m_args.has(QStringLiteral("image")))
                 updated.image = VersionResolver::javaImage(updated.javaMajor);
             changed = true;
         }
+        if (updated.image.isEmpty())
+            updated.image = VersionResolver::javaImage(updated.javaMajor);
         if (!changed)
             return Result::fail(QStringLiteral("INVALID_ARGUMENT"),
                                 QStringLiteral("没有提供需要更新的字段"));
+
+        const bool recreate = m_args.boolValue(QStringLiteral("recreate"), false);
+        const QRegularExpression memoryPattern(
+            QStringLiteral("^[1-9][0-9]*(?:\\.[0-9]+)?[kKmMgG]$"));
+        if ((recreate || m_args.has(QStringLiteral("memory")))
+            && !memoryPattern.match(updated.memory).hasMatch()) {
+            return Result::fail(
+                QStringLiteral("INVALID_ARGUMENT"),
+                QStringLiteral("JVM 堆内存格式无效，请使用例如 2G、4096M 或 512m"));
+        }
+        if ((recreate || m_args.has(QStringLiteral("memory-limit")))
+            && !updated.memoryLimit.isEmpty()
+            && !memoryPattern.match(updated.memoryLimit).hasMatch()) {
+            return Result::fail(
+                QStringLiteral("INVALID_ARGUMENT"),
+                QStringLiteral("容器内存限制格式无效，请使用例如 4G、4096M 或 512m"));
+        }
+        if ((recreate || m_args.has(QStringLiteral("java")))
+            && (updated.javaMajor < 8 || updated.javaMajor > 99)) {
+            return Result::fail(QStringLiteral("INVALID_ARGUMENT"),
+                                QStringLiteral("Java 主版本必须在 8 到 99 之间"));
+        }
+        const QRegularExpression imagePattern(
+            QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}$"));
+        if ((recreate || m_args.has(QStringLiteral("image")))
+            && !imagePattern.match(updated.image).hasMatch()) {
+            return Result::fail(
+                QStringLiteral("INVALID_ARGUMENT"),
+                QStringLiteral("容器镜像名称无效，只允许字母、数字和 . _ / : @ -"));
+        }
+        const QRegularExpression controlCharacters(
+            QStringLiteral("[\\x00-\\x1F\\x7F]"));
+        if ((recreate || m_args.has(QStringLiteral("java-options")))
+            && controlCharacters.match(updated.extraJavaOptions).hasMatch()) {
+            return Result::fail(QStringLiteral("INVALID_ARGUMENT"),
+                                QStringLiteral("JVM 启动参数不能包含换行或控制字符"));
+        }
+        if ((recreate || m_args.has(QStringLiteral("start-script")))
+            && (updated.startScriptExtra.size() > 16384
+                || updated.startScriptExtra.contains(QChar::Null))) {
+            return Result::fail(
+                QStringLiteral("INVALID_ARGUMENT"),
+                QStringLiteral("启动脚本附加命令不能超过 16384 个字符，且不能包含空字符"));
+        }
+
+        bool wasRunning = false;
+        if (recreate) {
+            if (updated.usesHostJdk()) {
+                return Result::fail(
+                    QStringLiteral("UNSUPPORTED_RUNTIME"),
+                    QStringLiteral("该服务器使用本机 JDK，不使用可重建的容器"));
+            }
+            const Result confirmed = requireConfirmation(QStringLiteral("container.rebuild"), id);
+            if (!confirmed.isOk())
+                return confirmed;
+
+            const ContainerState current = DockerManager::inspectState(id);
+            if (!current.ok || current.state == QLatin1String("unknown")) {
+                return Result::fail(
+                    QStringLiteral("DOCKER_UNAVAILABLE"),
+                    QStringLiteral("无法确认当前容器状态，未修改服务器"),
+                    current.error);
+            }
+
+            // Pull the replacement image before stopping the server so a slow or
+            // unavailable registry does not extend the current downtime.
+            QString imageError;
+            if (!DockerManager::ensureImage(updated.image, &imageError)) {
+                return Result::fail(QStringLiteral("IMAGE_UNAVAILABLE"),
+                                    QStringLiteral("无法准备新容器镜像，服务器未修改"),
+                                    imageError);
+            }
+
+            wasRunning = current.state == QLatin1String("running")
+                         || current.state == QLatin1String("paused")
+                         || current.state == QLatin1String("restarting");
+            if (wasRunning) {
+                const Result stopped = ServerLifecycle::stop(store, id, false);
+                if (!stopped.isOk())
+                    return stopped;
+            } else if (current.exists) {
+                const ProcessResult removed = DockerManager::removeContainer(id, true);
+                if (!removed.ok()) {
+                    return Result::fail(QStringLiteral("REMOVE_CONTAINER_FAILED"),
+                                        QStringLiteral("无法移除旧容器，服务器配置未修改"),
+                                        removed.errorText());
+                }
+            }
+            updated.status = QStringLiteral("stopped");
+        }
 
         QString updateError;
         if (!store.update(updated, &updateError))
@@ -468,6 +562,28 @@ Result CommandRouter::cmdServer()
                 Logger::warn(QStringLiteral("cli.server"),
                              QStringLiteral("同步 server.properties 失败：%1").arg(configError));
             }
+        }
+
+        if (recreate) {
+            if (wasRunning) {
+                Result started = ServerLifecycle::start(store, id, 90).toResult();
+                started.with(QStringLiteral("recreated"), true)
+                    .with(QStringLiteral("wasRunning"), true)
+                    .with(QStringLiteral("started"), started.isOk());
+                if (started.isOk())
+                    started.warn(QStringLiteral("容器已按新配置重建，服务器已重新启动"));
+                return started;
+            }
+
+            Result result = Result::ok(
+                QJsonObject {{QStringLiteral("id"), id},
+                             {QStringLiteral("status"), QStringLiteral("stopped")},
+                             {QStringLiteral("recreated"), true},
+                             {QStringLiteral("wasRunning"), false},
+                             {QStringLiteral("started"), false}});
+            result.warn(QStringLiteral(
+                "旧容器已移除；下次启动时将按新配置创建容器"));
+            return result;
         }
 
         Result result = Result::ok(updated.toJson(true));
@@ -1176,8 +1292,8 @@ Result CommandRouter::requireConfirmation(const QString &action,
     if (token.isEmpty() || code.isEmpty()) {
         return Result::fail(
             QStringLiteral("CONFIRMATION_REQUIRED"),
-            QStringLiteral("该删除操作需要后端确认码"),
-            QStringLiteral("先运行 confirm issue --action %1 --target %2，再把 token 和 8 位确认码传给删除命令")
+            QStringLiteral("该危险操作需要后端确认码"),
+            QStringLiteral("先运行 confirm issue --action %1 --target %2，再把 token 和 8 位确认码传给对应命令")
                 .arg(action, target));
     }
     return ConfirmationService::consume(action, target, token, code);

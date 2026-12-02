@@ -53,6 +53,7 @@ ServerRecord ServerRecord::fromJson(const QJsonObject &object)
     record.memory = Json::str(object, QStringLiteral("memory"), QStringLiteral("4G"));
     record.memoryLimit = Json::str(object, QStringLiteral("memoryLimit"), QStringLiteral("5g"));
     record.extraJavaOptions = Json::str(object, QStringLiteral("extraJavaOptions"));
+    record.startScriptExtra = Json::str(object, QStringLiteral("startScriptExtra"));
     record.port = Json::integer(object, QStringLiteral("port"), 25565);
     record.rconPort = Json::integer(object, QStringLiteral("rconPort"), 25575);
     record.rconPassword = Json::str(object, QStringLiteral("rconPassword"));
@@ -95,6 +96,7 @@ QJsonObject ServerRecord::toJson(bool redactSecrets) const
     object.insert(QStringLiteral("memory"), memory);
     object.insert(QStringLiteral("memoryLimit"), memoryLimit);
     object.insert(QStringLiteral("extraJavaOptions"), extraJavaOptions);
+    object.insert(QStringLiteral("startScriptExtra"), startScriptExtra);
     object.insert(QStringLiteral("port"), port);
     object.insert(QStringLiteral("rconPort"), rconPort);
     if (!redactSecrets)

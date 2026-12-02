@@ -78,8 +78,13 @@ mcsm-cli install --name 测试服 --type paper --version 1.21.8 \
 | `server logs --id <id> [--tail 200] [--follow]` | 读取日志；`--follow` 输出 NDJSON 日志流 |
 | `server command --id <id> --command "say hi"` | 通过 RCON 发送指令 |
 | `server save --id <id>` | 执行 `save-all flush` |
-| `server update --id <id> [参数]` | 修改记录：`--name` `--memory` `--image` `--java` `--port` `--eula` `--motd` `--level-name` `--auto-restart` `--java-options` |
+| `server update --id <id> [参数]` | 修改记录：`--name` `--memory` `--memory-limit` `--image` `--java` `--port` `--eula` `--motd` `--level-name` `--auto-restart` `--java-options` `--start-script`；加 `--recreate true` 时重建容器，并必须附带后端生成的确认参数 |
 | `server delete --id <id> [--purge true] [--delete-backups true] --confirm-token <token> --confirm-code <8位数字>` | 删除记录；确认码由后端生成，`--purge` 删除服务器目录，`--delete-backups` 删除世界与配置备份 |
+
+容器重建属于不可回滚操作。先调用 `confirm issue --action container.rebuild --target <id>`
+取得一次性 `token` 和 8 位确认码，再将二者分别传给 `server update` 的
+`--confirm-token` 与 `--confirm-code`。重建会优雅停止原容器、移除旧容器并写入新配置；
+原本运行中的服务器随后自动启动。宿主机运行时（`runtime=host`）不支持此操作。
 
 ## 配置文件
 

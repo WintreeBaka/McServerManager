@@ -24,6 +24,7 @@ set(MCSM_GUI_SOURCES
     src/pages/BackupPage.cpp
     src/pages/PluginPage.cpp
     src/pages/SettingsPage.cpp
+    src/pages/ContainerPage.cpp
     src/pages/PluginExtensionsPage.cpp
     src/pages/PluginImportDialog.cpp
     src/pages/PluginPageView.cpp
@@ -56,6 +57,7 @@ set(MCSM_GUI_HEADERS
     src/pages/BackupPage.h
     src/pages/PluginPage.h
     src/pages/SettingsPage.h
+    src/pages/ContainerPage.h
     src/pages/PluginExtensionsPage.h
     src/pages/PluginImportDialog.h
     src/pages/PluginPageView.h

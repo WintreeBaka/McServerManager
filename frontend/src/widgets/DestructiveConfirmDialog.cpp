@@ -44,11 +44,11 @@ DestructiveConfirmDialog::DestructiveConfirmDialog(const QString &action,
     auto *warningLayout = new QVBoxLayout(warning);
     warningLayout->setContentsMargins(14, 12, 14, 12);
     warningLayout->setSpacing(5);
-    auto *warningTitle =
+    m_warningTitle =
         makeLabel(QStringLiteral("此操作不可回滚"), QStringLiteral("subtitle"), warning);
-    warningTitle->setStyleSheet(
+    m_warningTitle->setStyleSheet(
         QStringLiteral("color: %1;").arg(ThemeManager::instance()->palette().danger.name()));
-    warningLayout->addWidget(warningTitle);
+    warningLayout->addWidget(m_warningTitle);
     auto *warningText = makeLabel(description, QStringLiteral("hint"), warning);
     warningText->setWordWrap(true);
     warningLayout->addWidget(warningText);
@@ -113,6 +113,18 @@ bool DestructiveConfirmDialog::optionChecked() const
     return m_option && m_option->isChecked();
 }
 
+void DestructiveConfirmDialog::setWarningTitle(const QString &text)
+{
+    if (m_warningTitle)
+        m_warningTitle->setText(text);
+}
+
+void DestructiveConfirmDialog::setConfirmText(const QString &text)
+{
+    if (m_confirm)
+        m_confirm->setText(text);
+}
+
 void DestructiveConfirmDialog::requestChallenge()
 {
     AppContext::instance()->backend()->request(
@@ -129,7 +141,7 @@ void DestructiveConfirmDialog::requestChallenge()
             m_code = reply.data.value(QStringLiteral("code")).toString();
             if (m_token.isEmpty() || m_code.size() != 8) {
                 m_codeLabel->setText(QStringLiteral("—"));
-                m_statusLabel->setText(QStringLiteral("后端返回的确认码无效，已拒绝删除。"));
+                m_statusLabel->setText(QStringLiteral("后端返回的确认码无效，已拒绝该危险操作。"));
                 return;
             }
             m_codeLabel->setText(m_code);

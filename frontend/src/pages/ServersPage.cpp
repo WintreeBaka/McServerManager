@@ -65,6 +65,10 @@ ServersPage::ServersPage(QWidget *parent)
             &ServersPage::onServerSelectionChanged);
     connect(AppContext::instance(), &AppContext::configEditingChanged, this,
             &ServersPage::onServersChanged);
+    connect(AppContext::instance(), &AppContext::experimentalChanged, this,
+            [this](bool) { updateActionButtons(m_current); });
+    connect(AppContext::instance(), &AppContext::containerEditingChanged, this,
+            [this](bool) { updateActionButtons(m_current); });
     rebuildList();
 }
 
@@ -157,12 +161,15 @@ QWidget *ServersPage::buildDetailCard()
     m_backupButton->setStyle(GradientButton::Outline);
     m_pluginButton = new GradientButton(QStringLiteral("插件"), card);
     m_pluginButton->setStyle(GradientButton::Outline);
+    m_containerButton = new GradientButton(QStringLiteral("容器"), card);
+    m_containerButton->setStyle(GradientButton::Outline);
     m_deleteButton = new GradientButton(QStringLiteral("删除服务器"), card);
     m_deleteButton->setStyle(GradientButton::Danger);
 
     const QVector<GradientButton *> actionButtons = {m_primaryButton, m_restartButton, m_killButton,
                                                      m_consoleButton, m_configButton, m_backupButton,
-                                                     m_pluginButton, m_deleteButton};
+                                                     m_pluginButton, m_containerButton,
+                                                     m_deleteButton};
     for (GradientButton *button : actionButtons) {
         button->setCompact(true);
         actions->addWidget(button);
@@ -271,6 +278,10 @@ QWidget *ServersPage::buildDetailCard()
     connect(m_pluginButton, &QPushButton::clicked, this, [this]() {
         if (!m_current.id.isEmpty())
             emit openPluginRequested(m_current.id);
+    });
+    connect(m_containerButton, &QPushButton::clicked, this, [this]() {
+        if (!m_current.id.isEmpty())
+            emit openContainerRequested(m_current.id);
     });
     connect(m_deleteButton, &QPushButton::clicked, this, [this]() {
         if (!m_current.id.isEmpty())
@@ -501,6 +512,12 @@ void ServersPage::updateActionButtons(const ServerInfo &info)
     m_configButton->setEnabled(!info.id.isEmpty());
     m_backupButton->setEnabled(!info.id.isEmpty());
     m_pluginButton->setEnabled(!info.id.isEmpty());
+    const bool containerAvailable =
+        AppContext::instance()->experimentalEnabled()
+        && AppContext::instance()->containerEditingEnabled()
+        && !info.id.isEmpty() && info.runtime.compare(QLatin1String("host")) != 0;
+    m_containerButton->setVisible(containerAvailable);
+    m_containerButton->setEnabled(containerAvailable && !busyState);
     m_deleteButton->setEnabled(!info.id.isEmpty() && !busyState);
 }
 
