@@ -142,6 +142,17 @@ bool DockerManager::ensureImage(const QString &image, QString *error, int timeou
     return true;
 }
 
+ProcessResult DockerManager::removeImage(const QString &image)
+{
+    if (image.trimmed().isEmpty()) {
+        ProcessResult result;
+        result.exitCode = 2;
+        result.stdErr = QStringLiteral("image name is empty");
+        return result;
+    }
+    return ProcessRunner::run(program(), {QStringLiteral("image"), QStringLiteral("rm"), image}, 120000);
+}
+
 QStringList DockerManager::localImages(const QString &filterPrefix)
 {
     QStringList images;

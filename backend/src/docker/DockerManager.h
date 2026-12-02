@@ -47,6 +47,7 @@ public:
     static DockerStatus status();
     static bool imageExists(const QString &image);
     static bool ensureImage(const QString &image, QString *error, int timeoutMs = 1800000);
+    static ProcessResult removeImage(const QString &image);
     static QStringList localImages(const QString &filterPrefix = QStringLiteral("eclipse-temurin"));
 
     static ProcessResult runContainer(const ServerRecord &record,

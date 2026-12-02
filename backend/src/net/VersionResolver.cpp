@@ -22,6 +22,7 @@ const char *kMojangManifestFallback = "https://launchermeta.mojang.com/mc/game/v
 const char *kPaperApi = "https://fill.papermc.io/v3";
 const char *kPurpurApi = "https://api.purpurmc.org/v2";
 const char *kFabricApi = "https://meta.fabricmc.net/v2";
+const char *kAdoptiumReleases = "https://api.adoptium.net/v3/info/available_releases";
 
 QJsonObject fetchJson(const QStringList &urls, QString *error)
 {
@@ -180,20 +181,7 @@ int VersionResolver::recommendedJavaMajor(const QString &mcVersion)
 
 QString VersionResolver::javaImage(int major)
 {
-    static const QSet<int> known = {8, 11, 16, 17, 21, 25};
-    int resolved = major;
-    if (!known.contains(resolved)) {
-        if (resolved <= 8)
-            resolved = 8;
-        else if (resolved <= 11)
-            resolved = 11;
-        else if (resolved <= 17)
-            resolved = 17;
-        else if (resolved <= 21)
-            resolved = 21;
-        else
-            resolved = 25;
-    }
+    int resolved = major > 0 ? major : 17;
     // Temurin publishes 16 only as "16-jre" up to 16.0.2; fall back to 17 for 16.
     if (resolved == 16)
         resolved = 17;
@@ -205,6 +193,36 @@ QString VersionResolver::javaLabel(int major)
     if (major == 16)
         return QStringLiteral("JDK 17 (兼容 1.16)");
     return QStringLiteral("JDK %1").arg(major);
+}
+
+QVector<JavaRelease> VersionResolver::listJavaReleases(QString *error)
+{
+    const QJsonObject root = fetchJson({QString::fromLatin1(kAdoptiumReleases)}, error);
+    if (root.isEmpty())
+        return {};
+
+    QSet<int> ltsMajors;
+    for (const QJsonValue &value : root.value(QStringLiteral("available_lts_releases")).toArray()) {
+        if (value.isDouble() && value.toInt() > 0)
+            ltsMajors.insert(value.toInt());
+    }
+
+    QVector<JavaRelease> releases;
+    for (const QJsonValue &value : root.value(QStringLiteral("available_releases")).toArray()) {
+        if (!value.isDouble() || value.toInt() <= 0)
+            continue;
+        JavaRelease release;
+        release.major = value.toInt();
+        release.lts = ltsMajors.contains(release.major);
+        releases.append(release);
+    }
+    std::sort(releases.begin(), releases.end(),
+              [](const JavaRelease &left, const JavaRelease &right) {
+                  return left.major > right.major;
+              });
+    if (releases.isEmpty() && error)
+        *error = QStringLiteral("Adoptium API 未返回可用的 JDK 版本");
+    return releases;
 }
 
 QStringList VersionResolver::listGameVersions(const QString &type, QString *error)

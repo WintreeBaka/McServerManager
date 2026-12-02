@@ -7,6 +7,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <QTemporaryDir>
+
+#include <memory>
 
 #include "backup/BackupService.h"
 #include "cli/ConfirmationService.h"
@@ -230,6 +233,28 @@ Result CommandRouter::cmdJava()
     const QString action = m_args.value(QStringLiteral("action"), QStringLiteral("list"));
     if (action == QLatin1String("list"))
         return Result::ok(JavaManager::overview());
+    if (action == QLatin1String("releases")) {
+        QString error;
+        const QVector<JavaRelease> releases = VersionResolver::listJavaReleases(&error);
+        if (releases.isEmpty()) {
+            return Result::fail(QStringLiteral("JAVA_LIST_FAILED"),
+                                QStringLiteral("无法从 Adoptium 获取 JDK 版本列表"),
+                                error.isEmpty() ? QStringLiteral("请检查网络连接") : error);
+        }
+        QJsonArray array;
+        for (const JavaRelease &release : releases) {
+            array.append(QJsonObject {
+                {QStringLiteral("major"), release.major},
+                {QStringLiteral("lts"), release.lts},
+                {QStringLiteral("label"), VersionResolver::javaLabel(release.major)},
+                {QStringLiteral("image"), VersionResolver::javaImage(release.major)},
+            });
+        }
+        return Result::ok(QJsonObject {
+            {QStringLiteral("source"), QStringLiteral("Adoptium API")},
+            {QStringLiteral("releases"), array},
+        });
+    }
     if (action == QLatin1String("ensure")) {
         const int major = m_args.intValue(QStringLiteral("major"), 17);
         QString error;
@@ -402,8 +427,30 @@ Result CommandRouter::cmdServer()
         applyText(QStringLiteral("java-options"), &updated.extraJavaOptions);
         applyText(QStringLiteral("start-script"), &updated.startScriptExtra);
         applyText(QStringLiteral("image"), &updated.image);
+        applyText(QStringLiteral("type"), &updated.type);
+        applyText(QStringLiteral("mc-version"), &updated.mcVersion);
         applyText(QStringLiteral("level-name"), &updated.levelName);
         applyText(QStringLiteral("motd"), &updated.motd);
+        const bool sourceChanged =
+            m_args.has(QStringLiteral("type")) || m_args.has(QStringLiteral("mc-version"));
+        updated.type = updated.type.trimmed().toLower();
+        updated.mcVersion = updated.mcVersion.trimmed();
+        if (sourceChanged) {
+            if (!VersionResolver::isSupported(updated.type)) {
+                return Result::fail(
+                    QStringLiteral("UNSUPPORTED_TYPE"),
+                    QStringLiteral("暂不支持的服务端类型：%1").arg(updated.type),
+                    QStringLiteral("支持：%1")
+                        .arg(VersionResolver::supportedTypes().join(QStringLiteral(", "))));
+            }
+            static const QRegularExpression versionPattern(
+                QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$"));
+            if (updated.mcVersion.isEmpty() || !versionPattern.match(updated.mcVersion).hasMatch()) {
+                return Result::fail(QStringLiteral("INVALID_ARGUMENT"),
+                                    QStringLiteral("Minecraft 版本格式无效"));
+            }
+            updated.manualInstall = false;
+        }
         if (m_args.has(QStringLiteral("level-name"))
             && !StringUtil::isSafeLevelName(updated.levelName))
             return Result::fail(QStringLiteral("INVALID_ARGUMENT"),
@@ -441,6 +488,11 @@ Result CommandRouter::cmdServer()
                                 QStringLiteral("没有提供需要更新的字段"));
 
         const bool recreate = m_args.boolValue(QStringLiteral("recreate"), false);
+        if (sourceChanged && !recreate) {
+            return Result::fail(
+                QStringLiteral("INVALID_ARGUMENT"),
+                QStringLiteral("修改服务端类型或 Minecraft 版本必须同时重建容器"));
+        }
         const QRegularExpression memoryPattern(
             QStringLiteral("^[1-9][0-9]*(?:\\.[0-9]+)?[kKmMgG]$"));
         if ((recreate || m_args.has(QStringLiteral("memory")))
@@ -485,6 +537,8 @@ Result CommandRouter::cmdServer()
         }
 
         bool wasRunning = false;
+        std::unique_ptr<QTemporaryDir> staging;
+        QString stagedJarPath;
         if (recreate) {
             if (updated.usesHostJdk()) {
                 return Result::fail(
@@ -501,6 +555,48 @@ Result CommandRouter::cmdServer()
                     QStringLiteral("DOCKER_UNAVAILABLE"),
                     QStringLiteral("无法确认当前容器状态，未修改服务器"),
                     current.error);
+            }
+
+            if (sourceChanged) {
+                ResolvedServer resolved;
+                QString resolveError;
+                if (!VersionResolver::resolve(updated.type, updated.mcVersion, &resolved,
+                                              &resolveError)) {
+                    return Result::fail(
+                        QStringLiteral("VERSION_RESOLVE_FAILED"),
+                        QStringLiteral("无法获取 %1 %2 的服务端下载信息")
+                            .arg(updated.type, updated.mcVersion),
+                        resolveError);
+                }
+                updated.jarUrl = resolved.jarUrl;
+                updated.sha1 = resolved.sha1;
+                updated.sha256 = resolved.sha256;
+                updated.jarSize = resolved.sizeBytes;
+                updated.jarName = QStringLiteral("server.jar");
+                updated.build = resolved.build;
+                if (!m_args.has(QStringLiteral("java"))) {
+                    updated.javaMajor = resolved.javaMajor;
+                    if (!m_args.has(QStringLiteral("image")))
+                        updated.image = VersionResolver::javaImage(updated.javaMajor);
+                }
+
+                staging = std::make_unique<QTemporaryDir>(
+                    QDir(record.dir).filePath(QStringLiteral(".container-update-XXXXXX")));
+                if (!staging->isValid()) {
+                    return Result::fail(QStringLiteral("IO_ERROR"),
+                                        QStringLiteral("无法创建更新暂存目录"),
+                                        staging->errorString());
+                }
+                ServerRecord downloadRecord = updated;
+                downloadRecord.dir = staging->path();
+                QString downloadError;
+                if (!ServerInstaller::downloadJar(&downloadRecord, &downloadError,
+                                                  InstallProgressFn())) {
+                    return Result::fail(QStringLiteral("DOWNLOAD_FAILED"),
+                                        QStringLiteral("下载并校验新服务端失败，服务器未修改"),
+                                        downloadError);
+                }
+                stagedJarPath = downloadRecord.jarPath();
             }
 
             // Pull the replacement image before stopping the server so a slow or
@@ -530,9 +626,51 @@ Result CommandRouter::cmdServer()
             updated.status = QStringLiteral("stopped");
         }
 
+        const QString previousJarPath = record.jarPath();
+        const QString nextJarPath = updated.jarPath();
+        QString previousJarBackup;
+        QString previousTargetBackup;
+        bool installedStagedJar = false;
+        auto rollbackJarSwap = [&]() {
+            if (installedStagedJar)
+                QFile::remove(nextJarPath);
+            if (!previousTargetBackup.isEmpty() && QFileInfo::exists(previousTargetBackup))
+                QFile::rename(previousTargetBackup, nextJarPath);
+            if (!previousJarBackup.isEmpty() && QFileInfo::exists(previousJarBackup))
+                QFile::rename(previousJarBackup, previousJarPath);
+        };
+        if (!stagedJarPath.isEmpty()) {
+            if (QFileInfo::exists(previousJarPath)) {
+                previousJarBackup = QDir(staging->path()).filePath(QStringLiteral("previous.jar"));
+                if (!QFile::rename(previousJarPath, previousJarBackup))
+                    return Result::fail(QStringLiteral("IO_ERROR"),
+                                        QStringLiteral("无法暂存旧服务端文件，服务器未修改"),
+                                        previousJarPath);
+            }
+            if (nextJarPath != previousJarPath && QFileInfo::exists(nextJarPath)) {
+                previousTargetBackup =
+                    QDir(staging->path()).filePath(QStringLiteral("previous-target.jar"));
+                if (!QFile::rename(nextJarPath, previousTargetBackup)) {
+                    rollbackJarSwap();
+                    return Result::fail(QStringLiteral("IO_ERROR"),
+                                        QStringLiteral("无法暂存旧版本服务端文件，服务器未修改"),
+                                        nextJarPath);
+                }
+            }
+            if (!QFile::rename(stagedJarPath, nextJarPath)) {
+                rollbackJarSwap();
+                return Result::fail(QStringLiteral("IO_ERROR"),
+                                    QStringLiteral("无法应用新服务端文件，服务器未修改"),
+                                    nextJarPath);
+            }
+            installedStagedJar = true;
+        }
+
         QString updateError;
-        if (!store.update(updated, &updateError))
+        if (!store.update(updated, &updateError)) {
+            rollbackJarSwap();
             return Result::fail(QStringLiteral("STORE_ERROR"), QStringLiteral("更新服务器失败"), updateError);
+        }
 
         QString writeError;
         if (!TemplateWriter::writeEula(updated, updated.eulaAccepted, &writeError))
@@ -565,11 +703,42 @@ Result CommandRouter::cmdServer()
         }
 
         if (recreate) {
+            auto cleanupOldImage = [&store, &record, &updated, &id]() {
+                QJsonObject cleanup {
+                    {QStringLiteral("oldImage"), record.image},
+                    {QStringLiteral("newImage"), updated.image},
+                    {QStringLiteral("oldImageRemoved"), false},
+                };
+                if (record.image == updated.image
+                    || !record.image.startsWith(QStringLiteral("eclipse-temurin:"))) {
+                    cleanup.insert(QStringLiteral("oldImageCleanupSkipped"), true);
+                    return cleanup;
+                }
+                for (const ServerRecord &other : store.all()) {
+                    if (other.id != id && other.image == record.image) {
+                        cleanup.insert(QStringLiteral("oldImageCleanupSkipped"), true);
+                        cleanup.insert(QStringLiteral("oldImageShared"), true);
+                        return cleanup;
+                    }
+                }
+                if (!DockerManager::imageExists(record.image)) {
+                    cleanup.insert(QStringLiteral("oldImageRemoved"), true);
+                    cleanup.insert(QStringLiteral("oldImageAlreadyMissing"), true);
+                    return cleanup;
+                }
+                const ProcessResult removed = DockerManager::removeImage(record.image);
+                cleanup.insert(QStringLiteral("oldImageRemoved"), removed.ok());
+                if (!removed.ok())
+                    cleanup.insert(QStringLiteral("oldImageCleanupError"), removed.errorText());
+                return cleanup;
+            };
+
             if (wasRunning) {
                 Result started = ServerLifecycle::start(store, id, 90).toResult();
                 started.with(QStringLiteral("recreated"), true)
                     .with(QStringLiteral("wasRunning"), true)
-                    .with(QStringLiteral("started"), started.isOk());
+                    .with(QStringLiteral("started"), started.isOk())
+                    .with(cleanupOldImage());
                 if (started.isOk())
                     started.warn(QStringLiteral("容器已按新配置重建，服务器已重新启动"));
                 return started;
@@ -581,6 +750,7 @@ Result CommandRouter::cmdServer()
                              {QStringLiteral("recreated"), true},
                              {QStringLiteral("wasRunning"), false},
                              {QStringLiteral("started"), false}});
+            result.with(cleanupOldImage());
             result.warn(QStringLiteral(
                 "旧容器已移除；下次启动时将按新配置创建容器"));
             return result;

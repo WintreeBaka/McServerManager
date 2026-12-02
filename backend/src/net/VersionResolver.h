@@ -24,6 +24,12 @@ struct ResolvedServer
     QJsonObject toJson() const;
 };
 
+struct JavaRelease
+{
+    int major = 0;
+    bool lts = false;
+};
+
 class VersionResolver
 {
 public:
@@ -44,6 +50,8 @@ public:
 
     /// Minecraft -> required JDK major version.
     static int recommendedJavaMajor(const QString &mcVersion);
+
+    static QVector<JavaRelease> listJavaReleases(QString *error);
 
     /// Friendly label + docker image for a JDK major version.
     static QString javaImage(int major);

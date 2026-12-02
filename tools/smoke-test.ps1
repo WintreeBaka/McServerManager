@@ -128,6 +128,18 @@ Write-Result "version matches CMakeLists" ($version.ok -and $version.data.versio
 $types = Invoke-Cli @("types")
 Write-Result "types" ($types.ok -and $types.data.types.Count -ge 4) ("types=" + $types.data.types.Count)
 
+$javaReleases = Invoke-Cli @("java", "--action", "releases") -AllowFailure
+if ($javaReleases.ok) {
+    $javaList = @($javaReleases.data.releases)
+    Write-Result "official JDK release list" `
+        ($javaList.Count -gt 0 -and $javaReleases.data.source -eq "Adoptium API" -and
+            $javaList[0].image -match '^eclipse-temurin:[0-9]+-jre$') `
+        ("count=" + $javaList.Count)
+} else {
+    Write-Host "  [SKIP] official JDK release list (network unavailable)" -ForegroundColor Yellow
+    $script:notes += "JDK release list check skipped: $($javaReleases.error.message)"
+}
+
 $schema = Invoke-Cli @("config", "schema")
 $fieldCount = $schema.data.fields.Count
 Write-Result "config schema" ($schema.ok -and $fieldCount -ge 30) ("fields=" + $fieldCount)
@@ -247,6 +259,30 @@ $badUpdateMemory = Invoke-Cli @(
 Write-Result "server update memory format rejected" `
     ((-not $badUpdateMemory.ok) -and $badUpdateMemory.error.code -eq "INVALID_ARGUMENT") `
     ("code=" + $badUpdateMemory.error.code)
+
+$sourceWithoutRecreate = Invoke-Cli @(
+    "server", "update", "--id", $serverId, "--type", "paper", "--mc-version", "1.20.4"
+) -AllowFailure
+Write-Result "server source change requires recreate" `
+    ((-not $sourceWithoutRecreate.ok) -and
+        $sourceWithoutRecreate.error.code -eq "INVALID_ARGUMENT") `
+    ("code=" + $sourceWithoutRecreate.error.code)
+
+$unsupportedSource = Invoke-Cli @(
+    "server", "update", "--id", $serverId, "--type", "not-a-server",
+    "--mc-version", "1.20.4", "--recreate", "true"
+) -AllowFailure
+Write-Result "server update unsupported type rejected" `
+    ((-not $unsupportedSource.ok) -and $unsupportedSource.error.code -eq "UNSUPPORTED_TYPE") `
+    ("code=" + $unsupportedSource.error.code)
+
+$sourceNoConfirm = Invoke-Cli @(
+    "server", "update", "--id", $serverId, "--type", "paper",
+    "--mc-version", "1.20.4", "--recreate", "true"
+) -AllowFailure
+Write-Result "server source change requires confirmation" `
+    ((-not $sourceNoConfirm.ok) -and $sourceNoConfirm.error.code -eq "CONFIRMATION_REQUIRED") `
+    ("code=" + $sourceNoConfirm.error.code)
 
 $badUpdateImage = Invoke-Cli @(
     "server", "update", "--id", $serverId, "--image", "bad image;rm -rf /"
