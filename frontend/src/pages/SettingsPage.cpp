@@ -13,6 +13,7 @@
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSizePolicy>
 #include <QSlider>
 #include <QStackedWidget>
@@ -73,8 +74,10 @@ QWidget *wrapPage(const QVector<QWidget *> &cards, QWidget *parent)
 
 SettingsPage::SettingsPage(QWidget *parent)
     : PageBase(QStringLiteral("设置"),
-               QStringLiteral("外观、运行环境与实验性功能都在这里调整"), parent)
+               QStringLiteral("外观、运行环境、百宝箱与实验性功能都在这里调整"), parent)
 {
+    scrollArea()->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+
     // The menu lives in the fixed side column: it must never scroll away with the
     // (often long) settings content, and 实验性功能 / 返回主页 stay pinned near the
     // bottom edge of the window.
@@ -83,6 +86,7 @@ SettingsPage::SettingsPage(QWidget *parent)
     m_stack->addWidget(buildAppearancePage());
     m_stack->addWidget(buildPluginPage());
     m_stack->addWidget(buildRuntimePage());
+    m_stack->addWidget(buildTreasurePage());
     m_stack->addWidget(buildExperimentalPage());
     body()->addWidget(m_stack, 1);
 
@@ -101,10 +105,6 @@ SettingsPage::SettingsPage(QWidget *parent)
     connect(context, &AppContext::experimentalChanged, this, [this](bool) {
         updateNavState();
         updateJdkSection();
-    });
-    connect(context, &AppContext::containerEditingChanged, this, [this](bool enabled) {
-        if (m_containerEditingSwitch)
-            m_containerEditingSwitch->setChecked(enabled);
     });
     connect(context->backend(), &BackendClient::availabilityChanged, this, [this](bool available) {
         m_backendStatus->setText(available ? QStringLiteral("✔ 后端可用")
@@ -125,7 +125,8 @@ QWidget *SettingsPage::buildNavCard()
     auto *layout = CardFrame::verticalLayout(card, 14, 8);
 
     const QStringList labels = {QStringLiteral("外观"), QStringLiteral("插件扩展"),
-                                QStringLiteral("运行环境"), QStringLiteral("实验性功能")};
+                                QStringLiteral("运行环境"), QStringLiteral("百宝箱"),
+                                QStringLiteral("实验性功能")};
     for (int i = 0; i < labels.size(); ++i) {
         auto *button = new GradientButton(labels.at(i), card);
         button->setStyle(GradientButton::Outline);
@@ -158,7 +159,7 @@ QWidget *SettingsPage::buildNavCard()
         AppContext::instance()->logActivity(
             checked ? QStringLiteral("已开启实验性功能") : QStringLiteral("已关闭实验性功能"),
             QStringLiteral("info"));
-        if (!checked && m_section == 3)
+        if (!checked && m_section == 4)
             setSection(0);
         updateNavState();
         updateJdkSection();
@@ -176,7 +177,7 @@ void SettingsPage::setSection(int index)
 {
     if (index < 0 || index >= m_stack->count())
         return;
-    if (index == 3 && !AppContext::instance()->experimentalEnabled())
+    if (index == 4 && !AppContext::instance()->experimentalEnabled())
         return;
     m_section = index;
     m_stack->setCurrentIndex(index);
@@ -195,12 +196,12 @@ void SettingsPage::setSection(int index)
 void SettingsPage::updateNavState()
 {
     const bool experimental = AppContext::instance()->experimentalEnabled();
-    if (m_navButtons.size() > 3) {
+    if (m_navButtons.size() > 4) {
         // Keep the row in the layout even when unavailable. Hiding it made every
         // control below jump whenever the experimental switch changed.
-        m_navButtons.at(3)->setVisible(true);
-        m_navButtons.at(3)->setEnabled(experimental);
-        m_navButtons.at(3)->setToolTip(
+        m_navButtons.at(4)->setVisible(true);
+        m_navButtons.at(4)->setEnabled(experimental);
+        m_navButtons.at(4)->setToolTip(
             experimental ? QString() : QStringLiteral("请先在当前页面开启实验性功能"));
     }
     for (int i = 0; i < m_navButtons.size(); ++i) {
@@ -219,8 +220,10 @@ void SettingsPage::showSection(const QString &name)
         setSection(1);
     else if (key == QLatin1String("runtime") || key == QLatin1String("environment"))
         setSection(2);
-    else if (key == QLatin1String("experimental"))
+    else if (key == QLatin1String("treasure") || key == QLatin1String("toolbox"))
         setSection(3);
+    else if (key == QLatin1String("experimental"))
+        setSection(4);
     else
         setSection(0);
 }
@@ -252,21 +255,31 @@ void SettingsPage::showNeverClickWarning()
     dialog.setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
     dialog.setModal(true);
     dialog.setFixedWidth(600);
-    dialog.setAttribute(Qt::WA_StyledBackground, true);
-    dialog.setAutoFillBackground(true);
-    AppContext::applyDialogSurface(&dialog);
+    dialog.setAttribute(Qt::WA_TranslucentBackground, true);
+    dialog.setProperty("transparentChrome", true);
 
     auto *layout = new QVBoxLayout(&dialog);
-    layout->setContentsMargins(26, 24, 26, 22);
-    layout->setSpacing(18);
+    layout->setContentsMargins(0, 0, 0, 0);
 
-    auto *warningCard = new CardFrame(&dialog);
+    const Palette &palette = ThemeManager::instance()->palette();
+    const QColor accent = ThemeManager::accentColors(palette).first;
+    auto *panel = new QFrame(&dialog);
+    panel->setObjectName(QStringLiteral("neverClickPanel"));
+    panel->setStyleSheet(
+        QStringLiteral("QFrame#neverClickPanel { background: %1; border: 1px solid %2;"
+                       " border-radius: 18px; }")
+            .arg(palette.surface.name(), accent.name()));
+    auto *panelLayout = new QVBoxLayout(panel);
+    panelLayout->setContentsMargins(26, 24, 26, 22);
+    panelLayout->setSpacing(18);
+
+    auto *warningCard = new CardFrame(panel);
     warningCard->setVariant(CardFrame::Alt);
     auto *warningLayout = CardFrame::verticalLayout(warningCard, 18, 10);
     auto *warningTitle = makeLabel(QStringLiteral("最后的警告"), QStringLiteral("subtitle"),
                                    warningCard);
     warningTitle->setStyleSheet(
-        QStringLiteral("color: %1;").arg(ThemeManager::instance()->palette().danger.name()));
+        QStringLiteral("color: %1;").arg(palette.danger.name()));
     warningLayout->addWidget(warningTitle);
     auto *message = makeLabel(
         QStringLiteral("MCSM作者不会受理由千万别点造成的任何Bug，这是最后的警告，是否继续操作？"),
@@ -274,29 +287,112 @@ void SettingsPage::showNeverClickWarning()
     message->setObjectName(QStringLiteral("neverClickWarningText"));
     message->setWordWrap(true);
     warningLayout->addWidget(message);
-    layout->addWidget(warningCard);
+    panelLayout->addWidget(warningCard);
 
     auto *buttons = new QHBoxLayout();
     buttons->addStretch(1);
-    auto *confirm = new GradientButton(QStringLiteral("确定"), &dialog);
-    confirm->setStyle(GradientButton::Outline);
-    confirm->setMinimumWidth(116);
-    auto *dangerConfirm = new GradientButton(QStringLiteral("确定"), &dialog);
+    auto *cancel = new GradientButton(QStringLiteral("取消"), panel);
+    cancel->setStyle(GradientButton::Outline);
+    cancel->setMinimumWidth(116);
+    auto *dangerConfirm = new GradientButton(QStringLiteral("仍然继续"), panel);
     dangerConfirm->setStyle(GradientButton::Danger);
     dangerConfirm->setMinimumWidth(116);
-    buttons->addWidget(confirm);
+    buttons->addWidget(cancel);
     buttons->addWidget(dangerConfirm);
-    layout->addLayout(buttons);
+    panelLayout->addLayout(buttons);
+    layout->addWidget(panel);
 
-    connect(confirm, &QPushButton::clicked, &dialog, &QDialog::accept);
+    connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
     connect(dangerConfirm, &QPushButton::clicked, &dialog, &QDialog::accept);
     dialog.adjustSize();
 
-    if (dialog.exec() == QDialog::Accepted) {
+    auto *overlay = new QWidget(window());
+    overlay->setObjectName(QStringLiteral("neverClickOverlay"));
+    overlay->setGeometry(window()->rect());
+    overlay->setAttribute(Qt::WA_StyledBackground, true);
+    overlay->setStyleSheet(QStringLiteral("background: rgba(0, 0, 0, 120);"));
+    overlay->show();
+    overlay->raise();
+
+    const bool accepted = dialog.exec() == QDialog::Accepted;
+    delete overlay;
+    if (accepted) {
         safeOpenUrl(QStringLiteral(
             "https://www.bilibili.com/video/BV1GJ411x7h7/"
             "?spm_id_from=333.337.search-card.all.click&vd_source=b6c7e1aec7b78bd20dde795beaa6a0c3"));
     }
+}
+
+QWidget *SettingsPage::buildTreasurePage()
+{
+    auto *cleanupCard = new CardFrame(this);
+    auto *cleanupLayout = CardFrame::verticalLayout(cleanupCard, 20, 14);
+    cleanupLayout->addWidget(makeSectionHeader(
+        QStringLiteral("百宝箱"),
+        QStringLiteral("一些不常用但很实用的小工具，集中放在这里。"), nullptr, cleanupCard));
+
+    auto *cleanupHint = makeLabel(
+        QStringLiteral("清理服务器日志、MCSM 缓存与临时文件。世界、备份、配置、插件数据和服务端 jar 不会被删除。"),
+        QStringLiteral("hint"), cleanupCard);
+    cleanupHint->setWordWrap(true);
+    cleanupLayout->addWidget(cleanupHint);
+
+    m_cleanupButton = new GradientButton(QStringLiteral("清理服务器垃圾"), cleanupCard);
+    m_cleanupButton->setStyle(GradientButton::Soft);
+    m_cleanupButton->setToolTip(QStringLiteral("清理服务器日志、MCSM 缓存等文件"));
+    m_cleanupButton->setMinimumWidth(176);
+    cleanupLayout->addWidget(m_cleanupButton, 0, Qt::AlignLeft);
+    m_cleanupStatus = makeLabel(QString(), QStringLiteral("hint"), cleanupCard);
+    m_cleanupStatus->setWordWrap(true);
+    cleanupLayout->addWidget(m_cleanupStatus);
+    connect(m_cleanupButton, &QPushButton::clicked, this, &SettingsPage::runCleanup);
+
+    auto *dangerCard = new CardFrame(this);
+    auto *dangerLayout = CardFrame::verticalLayout(dangerCard, 20, 14);
+    dangerLayout->addWidget(makeSectionHeader(
+        QStringLiteral("危险区域"),
+        QStringLiteral("请确认你清楚自己在做什么。"), nullptr, dangerCard));
+    auto *neverClick = new GradientButton(QStringLiteral("千万别点"), dangerCard);
+    neverClick->setStyle(GradientButton::Danger);
+    neverClick->setMinimumWidth(132);
+    dangerLayout->addWidget(neverClick, 0, Qt::AlignLeft);
+    connect(neverClick, &QPushButton::clicked, this, &SettingsPage::showNeverClickWarning);
+
+    return wrapPage({cleanupCard, dangerCard}, this);
+}
+
+void SettingsPage::runCleanup()
+{
+    if (!m_cleanupButton || !m_cleanupButton->isEnabled())
+        return;
+    m_cleanupButton->setEnabled(false);
+    m_cleanupStatus->setStyleSheet(QString());
+    m_cleanupStatus->setText(QStringLiteral("正在清理日志、缓存和临时文件…"));
+    AppContext::instance()->backend()->request(
+        {QStringLiteral("maintenance"), QStringLiteral("clean")}, this,
+        [this](const Reply &reply) {
+            m_cleanupButton->setEnabled(true);
+            const Palette &palette = ThemeManager::instance()->palette();
+            if (!reply.ok) {
+                m_cleanupStatus->setStyleSheet(
+                    QStringLiteral("color: %1;").arg(palette.danger.name()));
+                m_cleanupStatus->setText(
+                    QStringLiteral("清理失败：%1").arg(reply.errorText()));
+                return;
+            }
+            const int files = reply.data.value(QStringLiteral("deletedFiles")).toInt();
+            const QString size = reply.data.value(QStringLiteral("sizeText")).toString();
+            QString text = QStringLiteral("清理完成：移除 %1 个文件，释放 %2。")
+                               .arg(files)
+                               .arg(size);
+            if (!reply.warnings.isEmpty())
+                text += QStringLiteral(" 部分正在使用的文件已自动保留。");
+            m_cleanupStatus->setStyleSheet(
+                QStringLiteral("color: %1;").arg(palette.success.name()));
+            m_cleanupStatus->setText(text);
+            AppContext::instance()->logActivity(text, QStringLiteral("success"));
+        },
+        BackendClient::ProgressHandler(), 120000);
 }
 
 QWidget *SettingsPage::buildExperimentalPage()
@@ -305,44 +401,15 @@ QWidget *SettingsPage::buildExperimentalPage()
     auto *layout = CardFrame::verticalLayout(card, 20, 14);
     layout->addWidget(makeSectionHeader(QStringLiteral("实验性功能"), QString(), nullptr, card));
 
-    auto *editRow = new CardFrame(card);
-    editRow->setVariant(CardFrame::Alt);
-    auto *editLayout = new QHBoxLayout(editRow);
-    editLayout->setContentsMargins(16, 14, 16, 14);
-    editLayout->setSpacing(16);
-
-    auto *editColumn = new QVBoxLayout();
-    editColumn->setSpacing(4);
-    editColumn->addWidget(makeLabel(QStringLiteral("可修改已创建的容器"), QStringLiteral("subtitle"),
-                                    editRow));
-    auto *dangerHint = makeLabel(
-        QStringLiteral("危险功能，目前处于实验性阶段。修改已有容器可能会损坏服务器，"
-                       "请先使用容器搬运工插件导出容器或完成备份。"),
-        QStringLiteral("hint"), editRow);
-    dangerHint->setWordWrap(true);
-    dangerHint->setStyleSheet(
-        QStringLiteral("color: %1;").arg(ThemeManager::instance()->palette().danger.name()));
-    editColumn->addWidget(dangerHint);
-
-    m_containerEditingSwitch = new ToggleSwitch(editRow);
-    m_containerEditingSwitch->setOnText(QStringLiteral("已开启"), QStringLiteral("已关闭"));
-    m_containerEditingSwitch->setChecked(AppContext::instance()->containerEditingEnabled());
-    editLayout->addLayout(editColumn, 1);
-    editLayout->addWidget(m_containerEditingSwitch, 0, Qt::AlignVCenter);
-    layout->addWidget(editRow);
-    connect(m_containerEditingSwitch, &ToggleSwitch::toggled, this, [](bool checked) {
-        AppContext::instance()->setContainerEditingEnabled(checked);
-        AppContext::instance()->logActivity(
-            checked ? QStringLiteral("已开启已有容器修改功能")
-                    : QStringLiteral("已关闭已有容器修改功能"),
-            checked ? QStringLiteral("warning") : QStringLiteral("info"));
-    });
-
-    auto *neverClick = new GradientButton(QStringLiteral("千万别点"), card);
-    neverClick->setStyle(GradientButton::Danger);
-    neverClick->setMinimumWidth(132);
-    layout->addWidget(neverClick, 0, Qt::AlignLeft);
-    connect(neverClick, &QPushButton::clicked, this, &SettingsPage::showNeverClickWarning);
+    auto *empty = new CardFrame(card);
+    empty->setVariant(CardFrame::Alt);
+    auto *emptyLayout = CardFrame::verticalLayout(empty, 18, 8);
+    emptyLayout->addWidget(makeLabel(QStringLiteral("暂时没有实验性功能"),
+                                     QStringLiteral("subtitle"), empty));
+    emptyLayout->addWidget(makeLabel(
+        QStringLiteral("现有的容器编辑功能已转为正式功能，可在左侧「容器」中直接使用。"),
+        QStringLiteral("hint"), empty));
+    layout->addWidget(empty);
 
     return wrapPage({card}, this);
 }

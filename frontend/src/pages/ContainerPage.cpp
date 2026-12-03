@@ -18,7 +18,7 @@ namespace mcsm {
 
 ContainerPage::ContainerPage(QWidget *parent)
     : PageBase(QStringLiteral("容器"),
-               QStringLiteral("实验性：调整已有容器的资源、运行环境与启动脚本"),
+               QStringLiteral("调整已有容器的资源、运行环境与启动脚本"),
                parent)
 {
     auto *toolbar = new QWidget(this);

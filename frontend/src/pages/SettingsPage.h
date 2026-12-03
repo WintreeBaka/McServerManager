@@ -28,7 +28,7 @@ public:
     explicit SettingsPage(QWidget *parent = nullptr);
 
     void onActivated() override;
-    /// Switches to a section by name: appearance | plugins | runtime | experimental.
+    /// Switches to a section by name: appearance | plugins | runtime | treasure | experimental.
     void showSection(const QString &name);
 
 signals:
@@ -40,6 +40,7 @@ private:
     QWidget *buildAppearancePage();
     QWidget *buildPluginPage();
     QWidget *buildRuntimePage();
+    QWidget *buildTreasurePage();
     QWidget *buildExperimentalPage();
 
     QWidget *buildAppearanceCard();
@@ -51,6 +52,7 @@ private:
     void setSection(int index);
     void updateNavState();
     void showNeverClickWarning();
+    void runCleanup();
     void refreshJdkList();
     /// Enables / disables the host JDK card depending on the experimental switch.
     void updateJdkSection();
@@ -70,7 +72,8 @@ private:
     PluginExtensionsPage *m_pluginsPage = nullptr;
     QStackedWidget *m_stack = nullptr;
     ToggleSwitch *m_experimentalSwitch = nullptr;
-    ToggleSwitch *m_containerEditingSwitch = nullptr;
+    GradientButton *m_cleanupButton = nullptr;
+    QLabel *m_cleanupStatus = nullptr;
     int m_section = 0;
 
     SegmentedControl *m_themeSwitch = nullptr;

@@ -1311,6 +1311,34 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     }
 }
 
+# ------------------------------------------------- maintenance cleanup -------
+Write-Host ""
+Write-Host "maintenance cleanup" -ForegroundColor Cyan
+$cleanupCache = Join-Path $DataRoot "cache\smoke-cache.tmp"
+$cleanupRotatedLog = Join-Path $DataRoot "logs\backend.log.1"
+$cleanupConsole = Join-Path $serverDir "logs\console.log"
+$cleanupWorld = Join-Path $serverDir "world\cleanup-sentinel.txt"
+$cleanupConfig = Join-Path $serverDir "server.properties"
+$cleanupBackup = Join-Path $serverDir "backups\cleanup-sentinel.txt"
+foreach ($path in @($cleanupCache, $cleanupRotatedLog, $cleanupConsole,
+                    $cleanupWorld, $cleanupConfig, $cleanupBackup)) {
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
+    Set-Content -LiteralPath $path -Value "smoke cleanup sentinel" -Encoding UTF8
+}
+$cleanup = Invoke-Cli @("maintenance", "clean")
+Write-Result "maintenance clean succeeds" ($cleanup.ok) $cleanup.error.message
+Write-Result "maintenance clean removes cache and rotated logs" `
+    ((-not (Test-Path $cleanupCache)) -and (-not (Test-Path $cleanupRotatedLog))) `
+    "cache or rotated log still exists"
+Write-Result "maintenance clean removes stopped server console log" `
+    (-not (Test-Path $cleanupConsole)) "console.log still exists"
+Write-Result "maintenance clean preserves world, config and backups" `
+    ((Test-Path $cleanupWorld) -and (Test-Path $cleanupConfig) -and (Test-Path $cleanupBackup)) `
+    "a protected server sentinel was removed"
+Write-Result "maintenance clean reports reclaimed bytes" `
+    ($cleanup.ok -and $cleanup.data.deletedFiles -ge 3 -and $cleanup.data.deletedBytes -gt 0) `
+    ("files=" + $cleanup.data.deletedFiles + " bytes=" + $cleanup.data.deletedBytes)
+
 # ----------------------------------------------------------------- cleanup ----
 Write-Host ""
 Write-Host "cleanup" -ForegroundColor Cyan

@@ -133,8 +133,6 @@ void AppContext::loadSettings()
                                                 : ThemeManager::AccentStyle::Pink);
     ThemeManager::instance()->setFontFamily(m_settings->value(QStringLiteral("ui/fontFamily")).toString());
     m_experimental = m_settings->value(QStringLiteral("ui/experimental"), false).toBool();
-    m_containerEditing =
-        m_settings->value(QStringLiteral("ui/containerEditing"), false).toBool();
 
     const QString storedHome = m_settings->value(QStringLiteral("backend/home")).toString();
     if (!storedHome.isEmpty())
@@ -171,7 +169,6 @@ void AppContext::saveSettings()
     m_settings->setValue(QStringLiteral("ui/accentStyle"), ThemeManager::instance()->accentStyleName());
     m_settings->setValue(QStringLiteral("ui/fontFamily"), ThemeManager::instance()->fontFamily());
     m_settings->setValue(QStringLiteral("ui/experimental"), m_experimental);
-    m_settings->setValue(QStringLiteral("ui/containerEditing"), m_containerEditing);
     m_settings->setValue(QStringLiteral("backend/executable"), m_backend->executable());
     m_settings->setValue(QStringLiteral("backend/executableConfirmed"), m_backendExecutableConfirmed);
     m_settings->setValue(QStringLiteral("backend/home"), m_backend->dataHome());
@@ -204,6 +201,8 @@ void AppContext::applyDialogSurface(QWidget *widget)
 {
     auto *dialog = qobject_cast<QDialog *>(widget);
     if (!dialog)
+        return;
+    if (dialog->property("transparentChrome").toBool())
         return;
 
     // A top-level dialog can retain the dark native Windows background even
@@ -314,20 +313,6 @@ void AppContext::setExperimentalEnabled(bool enabled)
     m_experimental = enabled;
     saveSettings();
     emit experimentalChanged(enabled);
-}
-
-bool AppContext::containerEditingEnabled() const
-{
-    return m_containerEditing;
-}
-
-void AppContext::setContainerEditingEnabled(bool enabled)
-{
-    if (m_containerEditing == enabled)
-        return;
-    m_containerEditing = enabled;
-    saveSettings();
-    emit containerEditingChanged(enabled);
 }
 
 void AppContext::onThemeChanged()

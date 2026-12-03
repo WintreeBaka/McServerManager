@@ -60,10 +60,6 @@ public:
     /// this machine). Enabled from the settings menu.
     bool experimentalEnabled() const;
     void setExperimentalEnabled(bool enabled);
-    /// Second gate on the experimental page: allows editing an existing
-    /// Docker-backed server by rebuilding its container.
-    bool containerEditingEnabled() const;
-    void setContainerEditingEnabled(bool enabled);
 
     QString dataHome() const;
     void setDataHome(const QString &home);
@@ -109,7 +105,6 @@ signals:
     void notify(const QString &message, const QString &level);
     void themeChanged();
     void experimentalChanged(bool enabled);
-    void containerEditingChanged(bool enabled);
     void environmentChanged(const QJsonObject &doctor);
     void backendAvailabilityChanged(bool available);
 
@@ -148,7 +143,6 @@ private:
     int m_pollTicks = 0;
     bool m_backendExecutableConfirmed = false;
     bool m_experimental = false;
-    bool m_containerEditing = false;
     bool m_bootstrapped = false;
     bool m_suppressSave = false;
 };

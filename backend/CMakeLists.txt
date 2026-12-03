@@ -14,6 +14,7 @@ set(MCSM_BACKEND_SOURCES
     src/docker/DockerManager.cpp
     src/docker/TemplateWriter.cpp
     src/java/JavaManager.cpp
+    src/maintenance/CleanupService.cpp
     src/server/ServerRecord.cpp
     src/server/ServerStore.cpp
     src/server/ServerInstaller.cpp
@@ -44,6 +45,7 @@ set(MCSM_BACKEND_HEADERS
     src/docker/DockerManager.h
     src/docker/TemplateWriter.h
     src/java/JavaManager.h
+    src/maintenance/CleanupService.h
     src/server/ServerRecord.h
     src/server/ServerStore.h
     src/server/ServerInstaller.h

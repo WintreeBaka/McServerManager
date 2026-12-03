@@ -65,10 +65,6 @@ ServersPage::ServersPage(QWidget *parent)
             &ServersPage::onServerSelectionChanged);
     connect(AppContext::instance(), &AppContext::configEditingChanged, this,
             &ServersPage::onServersChanged);
-    connect(AppContext::instance(), &AppContext::experimentalChanged, this,
-            [this](bool) { updateActionButtons(m_current); });
-    connect(AppContext::instance(), &AppContext::containerEditingChanged, this,
-            [this](bool) { updateActionButtons(m_current); });
     rebuildList();
 }
 
@@ -147,7 +143,7 @@ QWidget *ServersPage::buildDetailCard()
 
     auto *actions = new QHBoxLayout();
     actions->setSpacing(8);
-    m_primaryButton = new GradientButton(QStringLiteral("一键启动"), card);
+    m_primaryButton = new GradientButton(QStringLiteral("启动服务器"), card);
     m_primaryButton->setGlyph(QStringLiteral("▶"));
     m_restartButton = new GradientButton(QStringLiteral("重启"), card);
     m_restartButton->setStyle(GradientButton::Soft);
@@ -176,8 +172,10 @@ QWidget *ServersPage::buildDetailCard()
     }
     actions->addStretch(1);
     m_busyLabel = makeLabel(QString(), QStringLiteral("hint"), card);
-    actions->addWidget(m_busyLabel, 0, Qt::AlignVCenter);
+    m_busyLabel->setWordWrap(true);
+    m_busyLabel->setMinimumHeight(18);
     layout->addLayout(actions);
+    layout->addWidget(m_busyLabel);
 
     auto *infoCard = new CardFrame(card);
     infoCard->setVariant(CardFrame::Alt);
@@ -499,7 +497,7 @@ void ServersPage::updateActionButtons(const ServerInfo &info)
 {
     const bool running = info.isRunning();
     const bool busyState = info.isBusy() || m_busy;
-    m_primaryButton->setText(running ? QStringLiteral("停止服务器") : QStringLiteral("一键启动"));
+    m_primaryButton->setText(running ? QStringLiteral("停止服务器") : QStringLiteral("启动服务器"));
     m_primaryButton->setGlyph(running ? QStringLiteral("■") : QStringLiteral("▶"));
     // when the server runs, stop/restart stay as bright as "force stop": the
     // translucent (Soft) look was being read as "disabled"
@@ -513,9 +511,7 @@ void ServersPage::updateActionButtons(const ServerInfo &info)
     m_backupButton->setEnabled(!info.id.isEmpty());
     m_pluginButton->setEnabled(!info.id.isEmpty());
     const bool containerAvailable =
-        AppContext::instance()->experimentalEnabled()
-        && AppContext::instance()->containerEditingEnabled()
-        && !info.id.isEmpty() && info.runtime.compare(QLatin1String("host")) != 0;
+        !info.id.isEmpty() && info.runtime.compare(QLatin1String("host")) != 0;
     m_containerButton->setVisible(containerAvailable);
     m_containerButton->setEnabled(containerAvailable && !busyState);
     m_deleteButton->setEnabled(!info.id.isEmpty() && !busyState);

@@ -23,6 +23,7 @@
 #include "docker/DockerManager.h"
 #include "docker/TemplateWriter.h"
 #include "java/JavaManager.h"
+#include "maintenance/CleanupService.h"
 #include "net/HttpClient.h"
 #include "net/VersionResolver.h"
 #include "plugin/PackageManager.h"
@@ -81,6 +82,7 @@ QStringList CommandRouter::helpLines() const
         QStringLiteral("  plugin service start|stop|status --name <id> 支持库 / Web 面板服务"),
         QStringLiteral("  plugin api                                  插件接口清单（机器可读）"),
         QStringLiteral("  schedule tick|status                     定时备份守护进程"),
+        QStringLiteral("  maintenance clean                        清理日志、缓存和临时文件"),
         QStringLiteral("  settings get|set"),
         QString(),
         QStringLiteral("Global flags: --json --pretty --verbose --quiet --home <dir>"),
@@ -123,6 +125,8 @@ Result CommandRouter::dispatch(const QString &command)
         return cmdSchedule();
     if (command == QLatin1String("settings"))
         return cmdSettings();
+    if (command == QLatin1String("maintenance"))
+        return cmdMaintenance();
     if (command == QLatin1String("confirm"))
         return cmdConfirm();
     if (command == QLatin1String("version")) {
@@ -136,6 +140,16 @@ Result CommandRouter::dispatch(const QString &command)
     return Result::fail(QStringLiteral("UNKNOWN_COMMAND"),
                         QStringLiteral("未知命令 '%1'").arg(command),
                         QStringLiteral("执行 `mcsm-cli help` 查看可用命令"));
+}
+
+Result CommandRouter::cmdMaintenance()
+{
+    if (m_sub != QLatin1String("clean")) {
+        return Result::fail(QStringLiteral("UNKNOWN_COMMAND"),
+                            QStringLiteral("未知维护命令 '%1'").arg(m_sub),
+                            QStringLiteral("可用命令：maintenance clean"));
+    }
+    return CleanupService::clean();
 }
 
 Result CommandRouter::cmdDoctor()

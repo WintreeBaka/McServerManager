@@ -195,20 +195,6 @@ void MainWindow::buildUi()
         AppContext::instance()->setSelectedServerId(id);
         navigateTo(Container);
     });
-    connect(AppContext::instance(), &AppContext::experimentalChanged, this, [this](bool) {
-        rebuildNavigation();
-        if (m_stack->currentIndex() == Container
-            && !(AppContext::instance()->experimentalEnabled()
-                 && AppContext::instance()->containerEditingEnabled()))
-            navigateTo(Dashboard);
-    });
-    connect(AppContext::instance(), &AppContext::containerEditingChanged, this, [this](bool) {
-        rebuildNavigation();
-        if (m_stack->currentIndex() == Container
-            && !AppContext::instance()->containerEditingEnabled())
-            navigateTo(Dashboard);
-    });
-
     // ---- plugin contributed pages -------------------------------------------
     PluginHost *plugins = AppContext::instance()->plugins();
     connect(plugins, &PluginHost::pagesReset, this, &MainWindow::removePluginPages);
@@ -228,10 +214,6 @@ void MainWindow::buildUi()
 void MainWindow::navigateTo(int index)
 {
     if (index < 0 || index >= m_stack->count() || index == m_stack->currentIndex())
-        return;
-    if (index == Container
-        && !(AppContext::instance()->experimentalEnabled()
-             && AppContext::instance()->containerEditingEnabled()))
         return;
     // let the page we are leaving release its resources (log streams, timers)
     if (auto *leaving = qobject_cast<PageBase *>(m_stack->currentWidget()))
@@ -271,11 +253,8 @@ void MainWindow::rebuildNavigation()
             QStringLiteral("服务器与环境概览"));
     addPage(Servers, QStringLiteral("▣"), QStringLiteral("服务器"),
             QStringLiteral("服务器列表与详情"));
-    if (AppContext::instance()->experimentalEnabled()
-        && AppContext::instance()->containerEditingEnabled()) {
-        addPage(Container, QStringLiteral("◇"), QStringLiteral("容器"),
-                QStringLiteral("实验性：修改已有容器并重建"));
-    }
+    addPage(Container, QStringLiteral("◇"), QStringLiteral("容器"),
+            QStringLiteral("修改已有容器的资源、运行环境与启动脚本"));
     addPage(Console, QStringLiteral("▶"), QStringLiteral("控制台"),
             QStringLiteral("实时日志与指令"));
     addPage(Config, QStringLiteral("✎"), QStringLiteral("配置文件"),

@@ -36,6 +36,7 @@ private:
     Result cmdPluginPackage();
     Result cmdSchedule();
     Result cmdSettings();
+    Result cmdMaintenance();
     Result cmdConfirm();
     Result requireConfirmation(const QString &action, const QString &target) const;
 
