@@ -331,12 +331,6 @@ QWidget *SettingsPage::buildTreasurePage()
         QStringLiteral("百宝箱"),
         QStringLiteral("一些不常用但很实用的小工具，集中放在这里。"), nullptr, cleanupCard));
 
-    auto *cleanupHint = makeLabel(
-        QStringLiteral("清理服务器日志、MCSM 缓存与临时文件。世界、备份、配置、插件数据和服务端 jar 不会被删除。"),
-        QStringLiteral("hint"), cleanupCard);
-    cleanupHint->setWordWrap(true);
-    cleanupLayout->addWidget(cleanupHint);
-
     m_cleanupButton = new GradientButton(QStringLiteral("清理服务器垃圾"), cleanupCard);
     m_cleanupButton->setStyle(GradientButton::Soft);
     m_cleanupButton->setToolTip(QStringLiteral("清理服务器日志、MCSM 缓存等文件"));
@@ -344,21 +338,17 @@ QWidget *SettingsPage::buildTreasurePage()
     cleanupLayout->addWidget(m_cleanupButton, 0, Qt::AlignLeft);
     m_cleanupStatus = makeLabel(QString(), QStringLiteral("hint"), cleanupCard);
     m_cleanupStatus->setWordWrap(true);
-    cleanupLayout->addWidget(m_cleanupStatus);
+    m_cleanupStatus->setVisible(false);
     connect(m_cleanupButton, &QPushButton::clicked, this, &SettingsPage::runCleanup);
 
-    auto *dangerCard = new CardFrame(this);
-    auto *dangerLayout = CardFrame::verticalLayout(dangerCard, 20, 14);
-    dangerLayout->addWidget(makeSectionHeader(
-        QStringLiteral("危险区域"),
-        QStringLiteral("请确认你清楚自己在做什么。"), nullptr, dangerCard));
-    auto *neverClick = new GradientButton(QStringLiteral("千万别点"), dangerCard);
+    auto *neverClick = new GradientButton(QStringLiteral("千万别点"), cleanupCard);
     neverClick->setStyle(GradientButton::Danger);
     neverClick->setMinimumWidth(132);
-    dangerLayout->addWidget(neverClick, 0, Qt::AlignLeft);
+    cleanupLayout->addWidget(neverClick, 0, Qt::AlignLeft);
+    cleanupLayout->addWidget(m_cleanupStatus);
     connect(neverClick, &QPushButton::clicked, this, &SettingsPage::showNeverClickWarning);
 
-    return wrapPage({cleanupCard, dangerCard}, this);
+    return wrapPage({cleanupCard}, this);
 }
 
 void SettingsPage::runCleanup()
@@ -366,6 +356,7 @@ void SettingsPage::runCleanup()
     if (!m_cleanupButton || !m_cleanupButton->isEnabled())
         return;
     m_cleanupButton->setEnabled(false);
+    m_cleanupStatus->setVisible(true);
     m_cleanupStatus->setStyleSheet(QString());
     m_cleanupStatus->setText(QStringLiteral("正在清理日志、缓存和临时文件…"));
     AppContext::instance()->backend()->request(
@@ -401,15 +392,13 @@ QWidget *SettingsPage::buildExperimentalPage()
     auto *layout = CardFrame::verticalLayout(card, 20, 14);
     layout->addWidget(makeSectionHeader(QStringLiteral("实验性功能"), QString(), nullptr, card));
 
-    auto *empty = new CardFrame(card);
-    empty->setVariant(CardFrame::Alt);
-    auto *emptyLayout = CardFrame::verticalLayout(empty, 18, 8);
-    emptyLayout->addWidget(makeLabel(QStringLiteral("暂时没有实验性功能"),
-                                     QStringLiteral("subtitle"), empty));
-    emptyLayout->addWidget(makeLabel(
+    layout->addWidget(makeLabel(QStringLiteral("暂时没有实验性功能"),
+                                QStringLiteral("subtitle"), card));
+    auto *detail = makeLabel(
         QStringLiteral("现有的容器编辑功能已转为正式功能，可在左侧「容器」中直接使用。"),
-        QStringLiteral("hint"), empty));
-    layout->addWidget(empty);
+        QStringLiteral("hint"), card);
+    detail->setWordWrap(true);
+    layout->addWidget(detail);
 
     return wrapPage({card}, this);
 }
