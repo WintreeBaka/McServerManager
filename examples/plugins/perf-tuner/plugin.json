@@ -7,7 +7,7 @@
   "scope": "backend",
   "description": "后端插件示例：在 server.beforeStart 钩子中根据内存大小追加 JVM 参数。",
   "author": "McServerManager",
-  "license": "MIT",
+  "license": "MITNC-1.0",
   "permissions": ["servers.read", "server.start.patch"],
   "backend": {
     "entry": "backend/index.js",

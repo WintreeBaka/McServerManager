@@ -7,7 +7,7 @@
   "scope": "global",
   "description": "全局插件示例：前端页面 + 后端 JSON-Line 服务 + Web 支持库面板（本地 HTTP 服务）。",
   "author": "McServerManager",
-  "license": "MIT",
+  "license": "MITNC-1.0",
   "permissions": ["ui.pages", "servers.read", "web.service"],
   "frontend": {
     "entry": "frontend/index.js"

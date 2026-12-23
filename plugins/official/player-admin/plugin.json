@@ -8,7 +8,7 @@
   "description": "为当前选中的服务器管理白名单、封禁与 OP 名单，并对在线玩家执行踢出、封禁、标题、私信、游戏模式等操作。API 2 原生 RCON 与离线名单写入，文案可在插件私有 texts.json 中修改。",
   "author": "McServerManager",
   "homepage": "https://github.com/WintreeBaka/McServerManager",
-  "license": "MIT",
+  "license": "MITNC-1.0",
   "permissions": ["ui.pages", "servers.read", "filesystem.server.read",
                   "filesystem.server.write", "network.outbound"],
   "frontend": {

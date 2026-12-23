@@ -8,7 +8,7 @@
   <img alt="qt" src="https://img.shields.io/badge/Qt-6.4%2B-41CD52?logo=qt">
   <img alt="c++" src="https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus">
   <img alt="docker" src="https://img.shields.io/badge/runtime-Docker-2496ED?logo=docker">
-  <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
+  <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MITNC--1.0-red"></a>
 </p>
 
 ---
@@ -316,11 +316,13 @@ powershell -File tools/ui-perf.ps1            # 界面 CPU 测量（空闲 / 快
 
 ## 许可
 
-本项目源码采用 **[MIT](LICENSE)** © 2026 McServerManager contributors。
+本项目源码采用 **[MITNC-1.0（MIT + NO CLAUDE）](LICENSE)** © 2026 McServerManager contributors。
+
+MITNC-1.0 是基于 MIT 的源码可用（source-available）许可：除 **Anthropic, PBC 及其关联方、代表其行事的个人/承包商，以及其爬虫、训练/评测管线、产品与内部研究模型** 等排除对象外，其余人仍可按 MIT 式条款自由使用、修改、分发与再许可；协议同时明确保留文本与数据挖掘权利（详见 LICENSE 第 2 节）。该许可是针对特定主体的限制，因此属于源码可用许可，而非 OSI 认可的开源许可。
 
 | 组件 | 许可 | 说明 |
 | --- | --- | --- |
-| 本项目源码 | MIT | 自由使用 / 修改 / 分发，保留版权声明即可 |
+| 本项目源码 | MITNC-1.0 | 除 LICENSE 第 2 节排除对象（Anthropic, PBC 及其关联方等）外，可自由使用 / 修改 / 分发，保留版权声明即可 |
 | Qt 6（Core / Gui / Widgets / Network / Qml） | **Qt 个人版 / 开源条款**（GPLv3 或 LGPLv3） | 按 Qt 个人版（开源）条款使用：**动态链接**、未修改 Qt 源码；发行包内含 Qt 运行库，可自行替换为兼容版本 |
 | 7-Zip（内置 `7zip/7za.exe`） | **LGPL + unRAR 限制** | 仅用于解压插件包；随包附 `third_party/7zip/LICENSE-7zip.txt`，未修改其源码 |
 

@@ -1,7 +1,7 @@
 # 第三方组件与许可声明
 
 本文件列出 McServerManager（以下称"本项目"）分发物中包含的第三方组件及其许可条款。
-本项目自身源码采用 [MIT 许可](LICENSE)。
+本项目自身源码采用 [MITNC-1.0（MIT + NO CLAUDE）许可](LICENSE)。
 
 ## Qt 6
 
